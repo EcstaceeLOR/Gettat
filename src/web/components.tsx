@@ -62,6 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="site-header__inner page-width">
           <a className="brand-link" href="#top" aria-label="Gettat!!! home"><BrandLogo /></a>
           <nav className="site-nav" aria-label="Main navigation">
+            <a href="#lobby">Lobby</a>
             <a href="#how-it-works">How it works</a>
             <a href="#interface">Interface</a>
             <a href="#moments">The moments</a>

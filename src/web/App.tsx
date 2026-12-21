@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LobbyPanel } from './LobbyPanel.js';
 import {
   AppShell,
   Button,
@@ -188,8 +189,8 @@ export default function App() {
           <h1 id="hero-title">The market <span>is social.</span></h1>
           <p>Find your people under pressure. Survive the call. Build the best match. Share the pot.</p>
           <div className="hero__actions">
-            <a className="button button--primary" href="#interface">
-              Explore the interface
+            <a className="button button--primary" href="#lobby">
+              Enter demo lobby
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M4 14 14 4M6 4h8v8" />
               </svg>
@@ -202,6 +203,8 @@ export default function App() {
         </div>
         <ArenaPreview />
       </section>
+
+      <LobbyPanel />
 
       <section className="how-section section-pad" id="how-it-works" aria-labelledby="how-title">
         <div className="page-width">
