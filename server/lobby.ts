@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { StakeConfig } from './stake.js';
+import { catalogSnapshot, validateCanonicalLineup, type PairDefinition } from '../src/game/pairs.js';
 
 export type LobbyPhase = 'open' | 'portfolio-lock';
 export interface LobbyPlayer { wallet: string; ready: boolean; joinedAtMs: number; depositSignature: string }
@@ -10,11 +11,13 @@ export interface LobbyState {
   players: LobbyPlayer[];
   eliminatedWallets: string[];
   usedDepositSignatures: string[];
+  lineups: Record<string, readonly string[]>;
 }
 export interface LobbySnapshot extends LobbyState {
   capacity: number;
   minPlayers: number;
   stake: StakeConfig;
+  pairs: readonly PairDefinition[];
 }
 
 export class LobbyError extends Error {
@@ -24,7 +27,7 @@ export class LobbyError extends Error {
   }
 }
 
-const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [], usedDepositSignatures: [] });
+const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [], usedDepositSignatures: [], lineups: {} });
 
 export class LobbyStore {
   private state: LobbyState;
@@ -58,6 +61,7 @@ export class LobbyStore {
         })) : [],
         eliminatedWallets: Array.isArray(candidate.eliminatedWallets) ? candidate.eliminatedWallets : [],
         usedDepositSignatures: Array.isArray(candidate.usedDepositSignatures) ? candidate.usedDepositSignatures : [],
+        lineups: candidate.lineups && typeof candidate.lineups === 'object' ? candidate.lineups : {},
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -73,6 +77,7 @@ export class LobbyStore {
       capacity: this.capacity,
       minPlayers: this.minPlayers,
       stake: this.stake,
+      pairs: catalogSnapshot(),
     };
   }
 
@@ -126,6 +131,22 @@ export class LobbyStore {
       const players = state.players.map(player => player.wallet === wallet ? { ...player, ready } : player);
       const phase = players.length >= this.minPlayers && players.every(player => player.ready) ? 'portfolio-lock' : 'open';
       return { ...state, players, phase };
+    });
+  }
+
+  lockLineup(wallet: string, pairIds: readonly string[], expectedVersion: number): Promise<LobbySnapshot> {
+    return this.update(expectedVersion, state => {
+      if (state.phase !== 'portfolio-lock') throw new LobbyError('INVALID_PHASE', 'The lobby must be ready before portfolios can lock');
+      if (state.eliminatedWallets.includes(wallet)) throw new LobbyError('ELIMINATED', 'Eliminated wallets cannot act');
+      if (!state.players.some(player => player.wallet === wallet)) throw new LobbyError('NOT_JOINED', 'Join before locking a lineup');
+      if (state.lineups[wallet]) throw new LobbyError('LINEUP_LOCKED', 'Your portfolio is already locked');
+      let lineup: string[];
+      try { lineup = validateCanonicalLineup(pairIds); }
+      catch (error) {
+        if (error instanceof Error && 'code' in error) throw new LobbyError(String(error.code), error.message);
+        throw error;
+      }
+      return { ...state, lineups: { ...state.lineups, [wallet]: lineup } };
     });
   }
 

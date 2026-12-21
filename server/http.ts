@@ -85,6 +85,7 @@ export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verify
         return sendJson(res, 200, await balanceFor(wallet));
       }
       if (path === '/api/lobby' && req.method === 'GET') return sendJson(res, 200, lobby.snapshot());
+      if (path === '/api/pairs' && req.method === 'GET') return sendJson(res, 200, lobby.snapshot().pairs);
       if (path === '/api/lobby/events' && req.method === 'GET') {
         requireWallet(req, auth);
         res.writeHead(200, {
@@ -112,6 +113,15 @@ export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verify
           throw new AuthError('INVALID_BODY', 'Ready state and lobby version are required');
         }
         return sendJson(res, 200, await lobby.setReady(wallet, body.ready, body.expectedVersion as number));
+      }
+      if (path === '/api/lobby/lineup' && req.method === 'POST') {
+        const wallet = requireWallet(req, auth);
+        const body = await bodyJson(req);
+        if (!Number.isSafeInteger(body.expectedVersion) || !Array.isArray(body.pairIds) ||
+          body.pairIds.some(pairId => typeof pairId !== 'string')) {
+          throw new AuthError('INVALID_BODY', 'Lobby version and five pair IDs are required');
+        }
+        return sendJson(res, 200, await lobby.lockLineup(wallet, body.pairIds as string[], body.expectedVersion as number));
       }
       if (path.startsWith('/api/')) return sendJson(res, 404, { error: 'NOT_FOUND', message: 'Unknown API route' });
 

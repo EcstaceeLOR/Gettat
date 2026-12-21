@@ -1,6 +1,6 @@
 # Wallet and lobby
 
-The lobby is a **devnet funded lobby** for issue #3. It supports Phantom and Solflare browser wallets, wallet-signed authentication, a fixed test USDC deposit, a single shared roster, ready state, and an automatic portfolio lock once at least six players have joined and all are ready. The default capacity is eleven. A locked lobby rejects new entrants. The later match coordinator can mark wallets eliminated, after which they cannot act or rejoin.
+The lobby is a **devnet funded lobby** for issues #3 and #4. It supports Phantom and Solflare browser wallets, wallet-signed authentication, a fixed test USDC deposit, a single shared roster, ready state, an authoritative canonical pair catalog, and an immutable five-pair lineup snapshot after the roster is ready. The default capacity is eleven. A locked lobby rejects new entrants. The later match coordinator can mark wallets eliminated, after which they cannot act or rejoin.
 
 ## Stake boundary
 
@@ -31,6 +31,7 @@ The server binds to `0.0.0.0`, serves `dist/`, and stores the roster at `LOBBY_D
 3. The browser restores its session with `/api/me` on reload. Sessions are in memory, so a server restart requires signing in again; the roster itself survives in the data file.
 4. Join builds a fixed amount `TransferChecked` transaction to the configured devnet escrow wallet, waits for confirmation, then sends the signature to the API. The server verifies the signer, mint, destination owner, and exact amount before accepting the deposit.
 5. Join and ready actions send the latest roster `version`. Mutations are serialized and persisted before broadcasting. A stale version, duplicate wallet, or replayed deposit signature is rejected by the server.
-6. Authenticated clients receive roster snapshots through Server-Sent Events. Disconnecting the wallet ends the server session but does not remove an already joined player from the roster.
+6. The server accepts only five unique active IDs from the canonical catalog. It stores the lineup snapshot under the wallet and rejects a second lock or any unavailable/delisted pair.
+7. Authenticated clients receive roster and lineup snapshots through Server-Sent Events. Disconnecting the wallet ends the server session but does not remove an already joined player or unlock a portfolio.
 
-The API exposes `/api/challenge`, `/api/session`, `/api/me`, `/api/logout`, `/api/balance`, `/api/lobby`, `/api/lobby/events`, `/api/lobby/join`, and `/api/lobby/ready`. Only the health and lobby snapshot reads are public. The balance read and all mutations require a signed-in session.
+The API exposes `/api/challenge`, `/api/session`, `/api/me`, `/api/logout`, `/api/balance`, `/api/pairs`, `/api/lobby`, `/api/lobby/events`, `/api/lobby/join`, `/api/lobby/ready`, and `/api/lobby/lineup`. The catalog and lobby snapshot reads are public. The balance read and all mutations require a signed-in session.

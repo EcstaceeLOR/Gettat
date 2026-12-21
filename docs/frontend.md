@@ -1,6 +1,6 @@
 # Frontend foundation
 
-The Vite + React app under [`src/web/`](../src/web/) has a live wallet-authenticated demo lobby and a responsive **interface preview**. The arena and market data are labeled as samples. Selecting pairs changes local React state only; it does not lock a portfolio or submit a transaction. Wallet and roster details are described in the [lobby guide](lobby.md).
+The Vite + React app under [`src/web/`](../src/web/) has a live wallet-authenticated lobby and a responsive interface preview. The arena remains illustrative. The live lobby serves the canonical pair catalog, disables unavailable pairs, and submits an authoritative five-pair lineup lock after the wallet joins and the roster is ready. Wallet, roster, and lineup details are described in the [lobby guide](lobby.md).
 
 ## Components
 

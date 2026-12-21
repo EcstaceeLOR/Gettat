@@ -32,7 +32,10 @@ type LobbySnapshot = {
   capacity: number;
   minPlayers: number;
   stake: { mode: 'devnet' | 'unconfigured'; amount: string; token: 'test USDC'; mint: string; escrowWallet: string; decimals: number; network: 'devnet'; rpcUrl: string };
+  pairs: PairDefinition[];
+  lineups: Record<string, string[]>;
 };
+type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
 type Balance = { sol: string; testUsdc: string; network: 'devnet' };
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -62,12 +65,14 @@ export function LobbyPanel() {
   const [balanceStatus, setBalanceStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Loading lobby…');
+  const [draftLineup, setDraftLineup] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([api<{ wallet: string | null }>('/api/me'), api<LobbySnapshot>('/api/lobby')])
       .then(([session, snapshot]) => { if (!cancelled) {
         setWallet(session.wallet); setLobby(snapshot);
+        if (session.wallet) setDraftLineup(snapshot.lineups[session.wallet] || []);
         setMessage(session.wallet ? 'Wallet session restored.' : '');
       } })
       .catch(() => { if (!cancelled) setMessage('Lobby is unavailable. Start the API server and refresh.'); });
@@ -154,8 +159,25 @@ export function LobbyPanel() {
     } finally { setBusy(false); }
   }
 
+  async function lockLineup() {
+    if (!lobby || !wallet) return;
+    if (draftLineup.length !== 5) { setMessage('Choose exactly five available pairs first.'); return; }
+    setBusy(true); setMessage('Locking your five-pair portfolio…');
+    try {
+      const snapshot = await api<LobbySnapshot>('/api/lobby/lineup', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: lobby.version, pairIds: draftLineup }),
+      });
+      setLobby(snapshot); setDraftLineup(snapshot.lineups[wallet] || draftLineup); setMessage('Portfolio locked. Your lineup is now immutable.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Portfolio lock failed.');
+      api<LobbySnapshot>('/api/lobby').then(setLobby).catch(() => undefined);
+    } finally { setBusy(false); }
+  }
+
   const ownPlayer = lobby?.players.find(player => player.wallet === wallet);
   const locked = lobby?.phase === 'portfolio-lock';
+  const lockedLineup = wallet ? lobby?.lineups[wallet] : undefined;
 
   return (
     <section className="lobby-section section-pad" id="lobby" aria-labelledby="lobby-title">
@@ -208,6 +230,22 @@ export function LobbyPanel() {
             </ol>
           </div>
         </div>
+        {wallet && ownPlayer && <div className="portfolio-lock-card panel">
+          <div className="section-heading portfolio-lock-card__heading">
+            <div><span className="eyebrow">PORTFOLIO / FIVE PAIRS</span><h3>Build your lineup.</h3>
+              <p>{lockedLineup ? 'Locked snapshots are used for overlap scoring. Pair order never matters.' : locked ? 'Choose five active pairs, review them, and lock before the first call.' : 'When the lobby is ready, you will choose five active pairs.'}</p></div>
+            <span className="count-pill">{lockedLineup?.length ?? draftLineup.length} / 05 SELECTED</span>
+          </div>
+          {lockedLineup ? <ol className="locked-lineup-list">{lockedLineup.map((id, index) => <li key={id}><span>{String(index + 1).padStart(2, '0')}</span><strong>{lobby?.pairs.find(pair => pair.id === id)?.displayName ?? id}</strong><em>LOCKED</em></li>)}</ol> : <>
+            <div className="live-pair-grid">{lobby?.pairs.map(pair => {
+              const selected = draftLineup.includes(pair.id);
+              return <button key={pair.id} type="button" className={`live-pair${selected ? ' live-pair--selected' : ''}${pair.status === 'unavailable' ? ' live-pair--unavailable' : ''}`} disabled={!locked || busy || (draftLineup.length === 5 && !selected) || pair.status === 'unavailable'} onClick={() => setDraftLineup(current => selected ? current.filter(id => id !== pair.id) : [...current, pair.id])}>
+                <span>{pair.base} / {pair.quote}</span><strong>{pair.displayName}</strong>{pair.status === 'unavailable' && <small>{pair.unavailableReason}</small>}
+              </button>;
+            })}</div>
+            <div className="portfolio-lock-card__actions"><Button disabled={!locked || busy || draftLineup.length !== 5} onClick={lockLineup}>{locked ? 'Lock five-pair portfolio' : 'Waiting for lobby readiness'}</Button><span>{draftLineup.length}/5 selected · unavailable pairs cannot be locked</span></div>
+          </>}
+        </div>}
       </div>
     </section>
   );
