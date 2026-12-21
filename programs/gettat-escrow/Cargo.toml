@@ -1,0 +1,22 @@
+[package]
+name = "gettat-escrow"
+version = "0.1.0"
+description = "USDC escrow, settlement and cancellation refunds for Gettat"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "gettat_escrow"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+
+[dependencies]
+anchor-lang = { version = "1.0.2", features = ["init-if-needed"] }
+anchor-spl = { version = "1.0.2", features = ["token"] }

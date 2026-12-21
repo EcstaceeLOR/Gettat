@@ -7,9 +7,11 @@ skip-lint = false
 
 [programs.devnet]
 gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+gettat_escrow = "DJQK2DcvsYyZUK5m3iNVu3mc6F2xR7PxgSSZFoFGhsZQ"
 
 [programs.localnet]
 gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+gettat_escrow = "DJQK2DcvsYyZUK5m3iNVu3mc6F2xR7PxgSSZFoFGhsZQ"
 
 [provider]
 cluster = "devnet"

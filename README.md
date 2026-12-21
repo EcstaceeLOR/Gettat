@@ -2,7 +2,7 @@
 
 **The market is social.** Gettat!!! is a two-round multiplayer survival game for Solana. Players lock a virtual lineup of five trading pairs, scramble into groups when a random number is called, and try to form the team with the strongest portfolio overlap. The winning team shares a USDC prize pot; each winner's share depends on how their own lineup performed.
 
-> **Status:** the deterministic match rules engine, canonical five-pair lineup lock, verifiable price layer, MagicBlock VRF callback scaffold, responsive interface preview, wallet sign-in, and funded devnet lobby are implemented. Ephemeral Rollup gameplay and production escrow settlement remain in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
+> **Status:** the deterministic match rules engine, canonical five-pair lineup lock, verifiable price layer, MagicBlock VRF callback scaffold, devnet USDC escrow/settlement scaffold, responsive interface preview, wallet sign-in, and funded devnet lobby are implemented. Ephemeral Rollup gameplay remains in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
 
 ![Gettat!!! grouping-symbol wordmark](docs/design/gettat-logo.svg)
 
@@ -36,7 +36,7 @@ Prices need a documented source, timestamp, and quote normalization. Missing or 
 - **Ephemeral Rollups** are the planned live interaction layer for fast, atomic room joins and visible multiplayer state. Final groups and eliminations must be committed before scoring and settlement.
 - **Solana** holds the prize escrow and final payout/refund record. A virtual lineup never implies custody of the selected assets.
 
-The MagicBlock VRF callback program and request lifecycle follow the [current VRF quickstart](https://docs.magicblock.gg/pages/verifiable-randomness-functions-vrfs/how-to-guide/quickstart.md). The shared [rules engine](docs/rules-engine.md) defines deterministic candidate selection; the funded lobby verifies devnet SPL deposits, stores canonical five-pair lineup snapshots, and freezes inspectable price records before admission to gameplay. The [frontend foundation](docs/frontend.md) includes an interactive design preview; price formulas and source mappings are documented in the [price guide](docs/prices.md), while production settlement and refunds remain separate from the devnet deposit gate.
+The MagicBlock VRF callback program and request lifecycle follow the [current VRF quickstart](https://docs.magicblock.gg/pages/verifiable-randomness-functions-vrfs/how-to-guide/quickstart.md). The shared [rules engine](docs/rules-engine.md) defines deterministic candidate selection; the funded lobby verifies devnet SPL deposits, stores canonical five-pair lineup snapshots, and freezes inspectable price records before admission to gameplay. The [escrow guide](docs/escrow.md) documents the vault, settlement and refund instructions. The [frontend foundation](docs/frontend.md) includes an interactive design preview; price formulas and source mappings are documented in the [price guide](docs/prices.md), while production settlement and refunds remain separate from the devnet deposit gate.
 
 ```mermaid
 flowchart LR
