@@ -2,7 +2,7 @@
 
 **The market is social.** Gettat!!! is a two-round multiplayer survival game for Solana. Players lock a virtual lineup of five trading pairs, scramble into groups when a random number is called, and try to form the team with the strongest portfolio overlap. The winning team shares a USDC prize pot; each winner's share depends on how their own lineup performed.
 
-> **Status:** pre-implementation. This repository currently contains the product specification, design reference, and [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues). The app and contracts are not built yet.
+> **Status:** the deterministic match rules engine is implemented. The web app, MagicBlock integration, and onchain escrow are still in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
 
 ![Gettat!!! grouping-symbol wordmark](docs/design/gettat-logo.svg)
 
@@ -36,7 +36,7 @@ Prices need a documented source, timestamp, and quote normalization. Missing or 
 - **Ephemeral Rollups** are the planned live interaction layer for fast, atomic room joins and visible multiplayer state. Final groups and eliminations must be committed before scoring and settlement.
 - **Solana** holds the prize escrow and final payout/refund record. A virtual lineup never implies custody of the selected assets.
 
-The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation.
+The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation. The shared [rules engine](docs/rules-engine.md) already defines the match phases and deterministic calculations; it does not call MagicBlock or Solana yet.
 
 ```mermaid
 flowchart LR
@@ -86,7 +86,15 @@ Issues are ordered for a one-week MVP. **P0** is required for a complete playabl
 
 ## Local development
 
-No app or contract commands exist yet. [Issue #2](https://github.com/EcstaceeLOR/Gettat/issues/2) will add the runnable web app and setup instructions; the onchain and MagicBlock issues will add their own environment and test commands. Until then, this README describes the **target behavior**, not shipped functionality.
+The rules engine requires Node.js 20 or newer:
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+See the [rules engine guide](docs/rules-engine.md) for the API and integration boundaries. [Issue #2](https://github.com/EcstaceeLOR/Gettat/issues/2) will add the runnable web app; the onchain and MagicBlock issues will add their own environment and test commands.
 
 ## License
 
