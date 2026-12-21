@@ -1,7 +1,7 @@
 [package]
 name = "gettat-match"
 version = "0.1.0"
-description = "MagicBlock Ephemeral Rollup grouping state for Gettat"
+description = "MagicBlock Ephemeral Rollup grouping state for Mingle"
 edition = "2021"
 
 [lib]

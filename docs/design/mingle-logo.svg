@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 60" role="img" aria-label="Mingle wordmark and grouping symbol">
+  <g fill="none" stroke="#176d59" stroke-width="4.4">
+    <circle cx="26" cy="20" r="14" />
+    <circle cx="46" cy="20" r="14" />
+    <circle cx="36" cy="39" r="14" />
+  </g>
+  <circle cx="36" cy="28" r="3.5" fill="#e88764" />
+  <text x="76" y="43" fill="#17362e" font-family="Bricolage Grotesque, Inter, Arial, sans-serif" font-size="39" font-weight="750" letter-spacing="-2.2">Mingle</text>
+</svg>

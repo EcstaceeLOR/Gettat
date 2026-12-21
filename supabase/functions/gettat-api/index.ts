@@ -101,7 +101,7 @@ async function handle(request: Request): Promise<Response> {
   if (path === '/api/health' && request.method === 'GET') return json({ ok: true });
   if (path === '/api/challenge' && request.method === 'GET') {
     const wallet = walletAddress(new URL(request.url).searchParams.get('wallet'));
-    const expiresAt = Date.now() + 5 * 60_000; const message = ['Gettat!!! wallet sign-in', `Domain: ${new URL(request.url).host}`, `Wallet: ${wallet}`, `Nonce: ${randomHex(24)}`, `Issued at: ${new Date().toISOString()}`, 'This signature does not transfer tokens.'].join('\n');
+    const expiresAt = Date.now() + 5 * 60_000; const message = ['Mingle wallet sign-in', `Domain: ${new URL(request.url).host}`, `Wallet: ${wallet}`, `Nonce: ${randomHex(24)}`, `Issued at: ${new Date().toISOString()}`, 'This signature does not transfer tokens.'].join('\n');
     await db('wallet_challenges?on_conflict=wallet', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ wallet, message, expires_at: expiresAt }) });
     return json({ message, expiresAt });
   }

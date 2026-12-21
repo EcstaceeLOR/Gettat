@@ -1,25 +1,14 @@
-# MagicBlock VRF
+# MagicBlock VRF status
 
-Gettat uses MagicBlock Solana VRF for the first and second group-size calls. The onchain callback program lives in [`programs/gettat-vrf/`](../programs/gettat-vrf/), following the current MagicBlock SDK flow. The declared program ID is a scaffold placeholder; generate and deploy a Gettat-owned keypair before using a public environment:
+Mingle does not yet use MagicBlock VRF in a live match. The source under [`programs/gettat-vrf/`](../programs/gettat-vrf/) is a development scaffold; the deployed match service does not request a VRF draw or persist callback evidence. Do not present group calls as random or verifiable until that flow is deployed and connected.
 
-1. `request_group_size` records the round, sorted eligible candidates, and caller seed, then CPI calls `create_request_randomness_ix_const`.
-2. MagicBlock adds the request to the configured oracle queue and verifies the VRF proof.
-3. The scoped `#[vrf_callback]` callback writes the randomness and selected size to the match account. The callback macro supplies the signer check; browsers never choose a group size.
-4. The TypeScript coordinator persists request ID, candidate set, roster hash, request transaction, callback transaction, proof, randomness, and selected size. A failed request can be retried with a new request ID; fulfilled requests reject repeated callbacks.
+The planned flow is:
 
-The default Devnet queue is `Cuj97ggrhhidhbu39TijNVqE74xvKJ69gDervRUXAxGh`. Ephemeral Rollup Devnet uses `5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc`; local development uses the test queues documented by MagicBlock. Keep the queue aligned with where the transaction executes.
+1. The authoritative match coordinator determines sorted feasible group sizes from the roster.
+2. A Mingle-owned on-chain callback program requests randomness from the MagicBlock queue.
+3. MagicBlock verifies and returns the VRF callback.
+4. The coordinator persists the request, eligible sizes, callback transaction, proof, randomness, and selected size.
 
-## Build and deploy
+The code must validate the group call against the eligible candidates and reject arbitrary client-provided numbers. The value in `MAGICBLOCK_VRF_PROGRAM_ID` identifies the MagicBlock VRF program; it is not proof that Mingle's callback program has been deployed.
 
-The selected SDK version is pinned to `ephemeral-rollups-sdk = 0.18` because MagicBlock's public Ephemeral Rollup validator currently follows the 1.1.1 line. With Solana, Rust, and Anchor installed:
-
-```sh
-anchor build
-anchor deploy --provider.cluster devnet
-```
-
-After deployment, update `gettat_vrf` in `Anchor.toml` and configure the callback program ID and queue in the coordinator. The TypeScript lifecycle is transport-agnostic so local VRF, base-layer Devnet, and Ephemeral Rollup transports can all feed the same validated callback state.
-
-## Security boundary
-
-The callback must be invoked through MagicBlock's `#[vrf_callback]` macro. Do not add a browser endpoint that accepts an arbitrary number as a reveal. The coordinator rejects malformed randomness, incomplete proof links, duplicate callbacks, rejection-tail values, and stale/pending request transitions.
+Before implementing the production request flow, deploy a Mingle-owned callback program with an IDL and confirm its callback accounts against the current MagicBlock SDK documentation. The repo currently lacks that deployed program and match coordinator.

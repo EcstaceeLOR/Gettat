@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
 
-// Scaffold ID: replace with the keypair generated for the deployed Gettat escrow program.
+// Scaffold ID: replace with the keypair generated for the deployed Mingle escrow program.
 declare_id!("DJQK2DcvsYyZUK5m3iNVu3mc6F2xR7PxgSSZFoFGhsZQ");
 
 pub const MATCH: &[u8] = b"gettat_match";

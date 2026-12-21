@@ -1,33 +1,19 @@
-# Frontend foundation
+# Frontend
 
-The Vite + React app under [`src/web/`](../src/web/) has a live wallet-authenticated lobby and a responsive interface preview. The arena remains illustrative. The live lobby serves the canonical pair catalog, disables unavailable pairs, and submits an authoritative five-pair lineup lock after the wallet joins and the roster is ready. Wallet, roster, and lineup details are described in the [lobby guide](lobby.md).
+The React app has separate Home, Lobby, Portfolio, Match, and Results routes. Home, Lobby, and Portfolio read the live Supabase-backed lobby. Match and Results do not fill missing backend state with seeded players or mock match records.
 
-## Components
+## Wallets
 
-[`components.tsx`](../src/web/components.tsx) exports:
+Phantom and Solflare browser providers sign a short-lived server challenge. The wallet signature authenticates the session and never transfers tokens. WalletConnect uses `@walletconnect/solana-adapter`; the QR/mobile session requires `VITE_WALLETCONNECT_PROJECT_ID` in the frontend deployment environment.
 
-| Component | Intended use |
-| --- | --- |
-| `AppShell`, `BrandLogo` | Shared navigation, product wordmark, footer, and page landmarks |
-| `Button` | Primary, outline, and quiet actions with visible keyboard focus |
-| `RoundBadge` | Clear First Round / Second Round position |
-| `PairCard` | Selectable virtual-pair tile for the future lineup flow |
-| `PlayerToken` | Player initials in rooms and circular lobbies |
-| `ImpactBalloon` | Jagged comic announcement with Survival, Strategy, success, and elimination variants |
+## Lobby and portfolio
 
-The UI copy is specified in `moments`; future gameplay screens should use the same messages and replace sample values with authoritative match state. [`styles.css`](../src/web/styles.css) defines the cream, ink, blue, lime, lilac, and elimination-red palette. Bricolage Grotesque is bundled locally with its OFL license in `public/fonts/`. The grouping-symbol wordmark is imported from the approved design SVG.
+The lobby roster and ready state are read from the API and updated through its event stream. Players can prepare five canonical active pair IDs, then lock the lineup after the lobby enters portfolio setup. Locked lineups are immutable. Pair selection is virtual, equal-weight, and does not execute trades.
 
-## Run and build
+## Match and results
 
-```sh
-npm ci
-npm run dev
-npm run lint
-npm run typecheck
-npm test
-npm run build
-```
+The current backend does not create a match or persist round results. The Match page shows live lobby and lineup counts, then explicitly reports that grouping rounds have not opened. Results shows an empty state until an authoritative result exists. Do not add fixed calls, seeded participants, fabricated scores, or fake transaction proofs to these pages.
 
-`npm run build` emits a site to `dist/` and a Node API to `rules-dist/`. Use `npm start` to serve both from one origin. The match rules test output uses `rules-dist/` so it cannot overwrite the web bundle.
+## Visual system
 
-The interactive First Round and Strategy surfaces now sit on the shared design system. The MagicBlock VRF callback scaffold is documented in [`docs/vrf.md`](vrf.md), Ephemeral Rollup grouping in [`docs/rollups.md`](rollups.md), and Strategy scoring in [`docs/strategy.md`](strategy.md). Production result/proof screens remain in [#11](https://github.com/EcstaceeLOR/Gettat/issues/11).
+Mingle uses a light warm-gray canvas, deep forest text and actions, soft sage surfaces, and a restrained coral accent. The wordmark pairs the Mingle name with a linked-group symbol. `styles.css` contains responsive layouts for the multi-page flows.

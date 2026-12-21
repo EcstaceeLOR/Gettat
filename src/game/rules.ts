@@ -1,4 +1,4 @@
-/** Pure, deterministic Gettat!!! match rules. No clock, network, or chain calls occur here. */
+/** Pure, deterministic Mingle match rules. No clock, network, or chain calls occur here. */
 
 export const LINEUP_SIZE = 5;
 export const GROUP_SIZES = [2, 3, 4] as const;
@@ -337,8 +337,10 @@ export function transition(state: MatchState, action: MatchAction): MatchState {
       requirePhase(state, 'first-grouping');
       requireCloseTime(state, action.nowMs);
       const complete = completeRooms(state, state.firstCall!.size);
-      const activePlayers = complete.flatMap(room => room.members);
-      const firstRoundUngrouped = state.entrants.filter(player => !activePlayers.includes(player));
+      const advancingRooms = rankTeams(complete, state.lineups).slice(0, 3);
+      const activePlayers = advancingRooms.flatMap(room => room.members);
+      const groupedPlayers = complete.flatMap(room => room.members);
+      const firstRoundUngrouped = state.entrants.filter(player => !groupedPlayers.includes(player));
       const eligible = eligibleSecondCallSizes(activePlayers.length, state.firstCall!.size);
       return next(state, {
         phase: eligible.length ? 'first-result' : 'cancelled',

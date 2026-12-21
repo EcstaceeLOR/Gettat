@@ -38,8 +38,15 @@ async function bodyJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   } catch { throw new AuthError('INVALID_BODY', 'Expected a JSON object'); }
 }
 
+function tokenFrom(req: IncomingMessage): string | undefined {
+  const authorization = req.headers.authorization;
+  if (authorization?.toLowerCase().startsWith('bearer ')) return authorization.slice(7).trim();
+  try { return new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`).searchParams.get('token') || cookie(req); }
+  catch { return cookie(req); }
+}
+
 function requireWallet(req: IncomingMessage, auth: WalletAuth): string {
-  const wallet = auth.walletFor(cookie(req));
+  const wallet = auth.walletFor(tokenFrom(req));
   if (!wallet) throw new AuthError('UNAUTHORIZED', 'Connect and sign in with your wallet');
   return wallet;
 }
@@ -69,14 +76,14 @@ export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): 
         const token = auth.verify(body.wallet, body.signature);
         const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
         res.setHeader('set-cookie', `gettat_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${secure}`);
-        return sendJson(res, 200, { wallet: body.wallet });
+        return sendJson(res, 200, { wallet: body.wallet, token });
       }
       if (path === '/api/me' && req.method === 'GET') {
-        const wallet = auth.walletFor(cookie(req));
+        const wallet = auth.walletFor(tokenFrom(req));
         return sendJson(res, 200, { wallet });
       }
       if (path === '/api/logout' && req.method === 'POST') {
-        auth.logout(cookie(req));
+        auth.logout(tokenFrom(req));
         res.setHeader('set-cookie', 'gettat_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
         return sendJson(res, 200, { wallet: null });
       }

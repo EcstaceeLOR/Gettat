@@ -5,7 +5,7 @@ use ephemeral_rollups_sdk::{
     ephem::MagicIntentBundleBuilder,
 };
 
-// Scaffold ID: replace with the keypair generated for the deployed Gettat match program.
+// Scaffold ID: replace with the keypair generated for the deployed Mingle match program.
 declare_id!("CGqLRQL9zxy3SMWtJRuP1prwRzHFFfq5rZQDxypd1qG2");
 
 pub const MATCH: &[u8] = b"gettat_match";

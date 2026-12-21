@@ -25,7 +25,7 @@ export class WalletAuth {
     const nonce = randomBytes(24).toString('hex');
     const expiresAt = nowMs + 5 * 60_000;
     const message = [
-      'Gettat!!! wallet sign-in',
+      'Mingle wallet sign-in',
       `Domain: ${domain}`,
       `Wallet: ${wallet}`,
       `Nonce: ${nonce}`,

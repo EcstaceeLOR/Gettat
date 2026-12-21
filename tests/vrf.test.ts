@@ -5,7 +5,7 @@ import { MagicBlockVrfCoordinator, VrfError, type MagicBlockVrfTransport } from 
 const input = {
   requestId: 'request-first-1', matchId: 'match-1', round: 'first' as const,
   eligibleSizes: [4, 2, 3] as const, rosterHash: 'sha256:roster', callerSeed: '00'.repeat(32),
-  oracleQueue: 'Cuj97ggrhhidhbu39TijNVqE74xvKJ69gDervRUXAxGh', callbackProgramId: 'GettatVrf111111111111111111111111111111111', callbackDiscriminator: 'callback_group_size',
+  oracleQueue: 'Cuj97ggrhhidhbu39TijNVqE74xvKJ69gDervRUXAxGh', callbackProgramId: 'MingleVrf111111111111111111111111111111111', callbackDiscriminator: 'callback_group_size',
 };
 
 test('MagicBlock VRF lifecycle persists candidates, proof links and deterministic selection', async () => {

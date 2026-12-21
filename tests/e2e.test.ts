@@ -66,7 +66,7 @@ function vrfPayload(round: 'first' | 'second', eligibleSizes: readonly (2 | 3 | 
     requestId: `e2e-${round}-request`, matchId: 'e2e-match', round, eligibleSizes,
     rosterHash: 'sha256:e2e-roster', callerSeed: '00'.repeat(32),
     oracleQueue: 'Cuj97ggrhhidhbu39TijNVqE74xvKJ69gDervRUXAxGh',
-    callbackProgramId: 'GettatVrf111111111111111111111111111111111', callbackDiscriminator: 'callback_group_size',
+    callbackProgramId: 'MingleVrf111111111111111111111111111111111', callbackDiscriminator: 'callback_group_size',
   };
 }
 
