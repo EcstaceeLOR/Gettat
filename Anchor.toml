@@ -6,12 +6,12 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+gettat_vrf = "GrURURAtwz5kiHBiuXCrTTwsur7SizsZGNLW7okhUsBB"
 gettat_escrow = "DJQK2DcvsYyZUK5m3iNVu3mc6F2xR7PxgSSZFoFGhsZQ"
 gettat_match = "CGqLRQL9zxy3SMWtJRuP1prwRzHFFfq5rZQDxypd1qG2"
 
 [programs.localnet]
-gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+gettat_vrf = "GrURURAtwz5kiHBiuXCrTTwsur7SizsZGNLW7okhUsBB"
 gettat_escrow = "DJQK2DcvsYyZUK5m3iNVu3mc6F2xR7PxgSSZFoFGhsZQ"
 gettat_match = "CGqLRQL9zxy3SMWtJRuP1prwRzHFFfq5rZQDxypd1qG2"
 
