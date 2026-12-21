@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { StakeConfig } from './stake.js';
 import { catalogSnapshot, validateCanonicalLineup, type PairDefinition } from '../src/game/pairs.js';
+import { PriceError, type PriceOracle, type PriceSnapshot } from '../src/game/prices.js';
 
 export type LobbyPhase = 'open' | 'portfolio-lock';
 export interface LobbyPlayer { wallet: string; ready: boolean; joinedAtMs: number; depositSignature: string }
@@ -12,6 +13,8 @@ export interface LobbyState {
   eliminatedWallets: string[];
   usedDepositSignatures: string[];
   lineups: Record<string, readonly string[]>;
+  startPriceSnapshot: PriceSnapshot | null;
+  endPriceSnapshot: PriceSnapshot | null;
 }
 export interface LobbySnapshot extends LobbyState {
   capacity: number;
@@ -27,7 +30,11 @@ export class LobbyError extends Error {
   }
 }
 
-const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [], usedDepositSignatures: [], lineups: {} });
+const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [], usedDepositSignatures: [], lineups: {}, startPriceSnapshot: null, endPriceSnapshot: null });
+
+function copyPriceSnapshot(snapshot: PriceSnapshot | null): PriceSnapshot | null {
+  return snapshot ? { ...snapshot, records: Object.fromEntries(Object.entries(snapshot.records).map(([id, record]) => [id, { ...record }])) } : null;
+}
 
 export class LobbyStore {
   private state: LobbyState;
@@ -39,10 +46,11 @@ export class LobbyStore {
     private readonly capacity: number,
     private readonly minPlayers: number,
     private readonly stake: StakeConfig,
+    private readonly priceOracle: PriceOracle | undefined,
     state: LobbyState,
   ) { this.state = state; }
 
-  static async open(file: string, capacity = 11, minPlayers = 6, stake: StakeConfig): Promise<LobbyStore> {
+  static async open(file: string, capacity = 11, minPlayers = 6, stake: StakeConfig, priceOracle?: PriceOracle): Promise<LobbyStore> {
     if (!Number.isSafeInteger(capacity) || !Number.isSafeInteger(minPlayers) ||
       minPlayers < 2 || capacity < minPlayers) throw new Error('Invalid lobby capacity');
     let state = freshState();
@@ -62,11 +70,13 @@ export class LobbyStore {
         eliminatedWallets: Array.isArray(candidate.eliminatedWallets) ? candidate.eliminatedWallets : [],
         usedDepositSignatures: Array.isArray(candidate.usedDepositSignatures) ? candidate.usedDepositSignatures : [],
         lineups: candidate.lineups && typeof candidate.lineups === 'object' ? candidate.lineups : {},
+        startPriceSnapshot: candidate.startPriceSnapshot || null,
+        endPriceSnapshot: candidate.endPriceSnapshot || null,
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    return new LobbyStore(file, capacity, minPlayers, stake, state);
+    return new LobbyStore(file, capacity, minPlayers, stake, priceOracle, state);
   }
 
   snapshot(): LobbySnapshot {
@@ -78,6 +88,8 @@ export class LobbyStore {
       minPlayers: this.minPlayers,
       stake: this.stake,
       pairs: catalogSnapshot(),
+      startPriceSnapshot: copyPriceSnapshot(this.state.startPriceSnapshot),
+      endPriceSnapshot: copyPriceSnapshot(this.state.endPriceSnapshot),
     };
   }
 
@@ -87,10 +99,10 @@ export class LobbyStore {
     return () => this.listeners.delete(listener);
   }
 
-  private async update(expectedVersion: number, change: (state: LobbyState) => LobbyState): Promise<LobbySnapshot> {
+  private async update(expectedVersion: number, change: (state: LobbyState) => LobbyState | Promise<LobbyState>): Promise<LobbySnapshot> {
     const run = this.queue.then(async () => {
       if (expectedVersion !== this.state.version) throw new LobbyError('STALE_VERSION', 'Lobby changed; refresh and try again');
-      const next = change(this.state);
+      const next = await change(this.state);
       next.version = this.state.version + 1;
       await mkdir(dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
@@ -134,8 +146,8 @@ export class LobbyStore {
     });
   }
 
-  lockLineup(wallet: string, pairIds: readonly string[], expectedVersion: number): Promise<LobbySnapshot> {
-    return this.update(expectedVersion, state => {
+  lockLineup(wallet: string, pairIds: readonly string[], expectedVersion: number, nowMs = Date.now()): Promise<LobbySnapshot> {
+    return this.update(expectedVersion, async state => {
       if (state.phase !== 'portfolio-lock') throw new LobbyError('INVALID_PHASE', 'The lobby must be ready before portfolios can lock');
       if (state.eliminatedWallets.includes(wallet)) throw new LobbyError('ELIMINATED', 'Eliminated wallets cannot act');
       if (!state.players.some(player => player.wallet === wallet)) throw new LobbyError('NOT_JOINED', 'Join before locking a lineup');
@@ -146,7 +158,33 @@ export class LobbyStore {
         if (error instanceof Error && 'code' in error) throw new LobbyError(String(error.code), error.message);
         throw error;
       }
-      return { ...state, lineups: { ...state.lineups, [wallet]: lineup } };
+      const lineups = { ...state.lineups, [wallet]: lineup };
+      let startPriceSnapshot = state.startPriceSnapshot;
+      if (Object.keys(lineups).length === state.players.length) {
+        if (!this.priceOracle) throw new LobbyError('PRICE_UNAVAILABLE', 'A price source is required before portfolios can lock');
+        const pairIds = [...new Set(Object.values(lineups).flat())];
+        try { startPriceSnapshot = await this.priceOracle.snapshot(pairIds, nowMs); }
+        catch (error) {
+          if (error instanceof PriceError) throw new LobbyError(error.code, error.message);
+          throw error;
+        }
+      }
+      return { ...state, lineups, startPriceSnapshot };
+    });
+  }
+
+  captureEndPrices(expectedVersion: number, nowMs = Date.now()): Promise<LobbySnapshot> {
+    return this.update(expectedVersion, async state => {
+      if (!state.startPriceSnapshot) throw new LobbyError('PRICE_UNAVAILABLE', 'Start prices must be captured before end prices');
+      if (state.endPriceSnapshot) throw new LobbyError('PRICE_LOCKED', 'End prices are already captured');
+      if (!this.priceOracle) throw new LobbyError('PRICE_UNAVAILABLE', 'A price source is required to capture end prices');
+      try {
+        const endPriceSnapshot = await this.priceOracle.snapshot(Object.keys(state.startPriceSnapshot.records), nowMs);
+        return { ...state, endPriceSnapshot };
+      } catch (error) {
+        if (error instanceof PriceError) throw new LobbyError(error.code, error.message);
+        throw error;
+      }
     });
   }
 
