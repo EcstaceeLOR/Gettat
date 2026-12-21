@@ -2,6 +2,8 @@
 
 Mingle does not yet use MagicBlock VRF in a live match. The source under [`programs/gettat-vrf/`](../programs/gettat-vrf/) is a development scaffold; the deployed match service does not request a VRF draw or persist callback evidence. Do not present group calls as random or verifiable until that flow is deployed and connected.
 
+A new devnet deployment authority was generated for this project. Its public address is `EPFjB4Vvif8gtJuqndubzmpecRiezBoVnTAKwmSbStdA`. The private key is stored only in the ignored local `.secrets/mingle-devnet-authority.json` file; it must be backed up before this Cloud workspace is retired. The address currently has zero devnet SOL. The public devnet RPC returned `410` for `requestAirdrop` and directed requests to `https://faucet.solana.com`.
+
 The planned flow is:
 
 1. The authoritative match coordinator determines sorted feasible group sizes from the roster.

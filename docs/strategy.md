@@ -20,4 +20,4 @@ The ranking helper in [`src/game/strategy.ts`](../src/game/strategy.ts) implemen
 
 ## Implementation status
 
-The deployed API does not yet create match state, accept room requests, freeze deadlines, call MagicBlock VRF, or persist round outcomes. The interface reports this state instead of showing fixed calls or simulated teams. The door resolution helper and its tests establish the lottery behavior but are not a live game flow.
+The deployed API does not yet create match state, accept room requests, freeze deadlines, call MagicBlock VRF, or persist round outcomes. The interface reports this state instead of showing fixed calls or simulated teams. The door resolution and two-round outcome helpers, with their tests, establish the lottery and winner ranking behavior but are not a live game flow. A game costs 100 virtual Mingle Points per entrant; the database can stake and refund those Points atomically, but no match endpoint calls those operations yet.
