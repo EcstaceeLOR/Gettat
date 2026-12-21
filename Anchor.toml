@@ -1,0 +1,16 @@
+[toolchain]
+anchor_version = "1.0.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+
+[programs.localnet]
+gettat_vrf = "3iSNV84a4hp2AiZpczjeuJEy4PTVCSzZZyU533MR6tEU"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

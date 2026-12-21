@@ -13,7 +13,7 @@ first-grouping ─┼→ cancelled → refunded
 second-grouping ┘
 ```
 
-`first-call` and `second-call` mean a VRF result is pending. `first-result` records survivors and clears first-round rooms before the different second call. `final-result` records the winner. `settled` and `refunded` only record confirmed transaction IDs; this module does **not** move tokens.
+`first-call` and `second-call` mean a MagicBlock VRF result is pending. `first-result` records survivors and clears first-round rooms before the different second call. `final-result` records the winner. `settled` and `refunded` only record confirmed transaction IDs; this module does **not** move tokens.
 
 ## Core API
 
@@ -40,7 +40,7 @@ match = transition(match, {
 });
 ```
 
-After every successful transition, `version` increases by one. A stale `expectedVersion` fails with `STALE_VERSION`. State is JSON-serializable, including the VRF value stored as a decimal string.
+After every successful transition, `version` increases by one. A stale `expectedVersion` fails with `STALE_VERSION`. State is JSON-serializable, including the VRF value stored as a decimal string and optional request/callback/proof evidence.
 
 ## Grouping and deadlines
 
