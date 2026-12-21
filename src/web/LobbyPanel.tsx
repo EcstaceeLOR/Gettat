@@ -180,7 +180,7 @@ export function LobbyPanel() {
   const lockedLineup = wallet ? lobby?.lineups[wallet] : undefined;
 
   return (
-    <section className="lobby-section section-pad" id="lobby" aria-labelledby="lobby-title">
+    <section className="lobby-section section-pad" id="lobby" aria-labelledby="lobby-title" aria-busy={!lobby || busy}>
       <div className="page-width">
         <div className="section-heading">
           <div><span className="eyebrow">LIVE LOBBY / DEVNET</span><h2 id="lobby-title">Enter the circle.</h2>
@@ -219,6 +219,7 @@ export function LobbyPanel() {
               <span className={`roster-card__phase${locked ? ' roster-card__phase--locked' : ''}`}>{locked ? 'PORTFOLIO LOCK' : 'OPEN'}</span></div>
             <p>At least {lobby?.minPlayers ?? 6} players must join. When everyone is ready, the lobby closes to new wallets.</p>
             <ol className="roster-list">
+              {!lobby && <li className="roster-list__loading"><span className="loading-spinner" aria-hidden="true" /> Loading live roster…</li>}
               {lobby?.players.map((player, index) => (
                 <li key={player.wallet}><span className="roster-list__number">{String(index + 1).padStart(2, '0')}</span>
                   <PlayerToken initials={player.wallet.slice(0, 2).toUpperCase()} name={player.wallet} tone={player.wallet === wallet ? 'blue' : 'ink'} />
@@ -226,7 +227,7 @@ export function LobbyPanel() {
                   <span className={`roster-list__ready${player.ready ? ' roster-list__ready--yes' : ''}`}>{player.ready ? 'READY' : 'WAITING'}</span>
                 </li>
               ))}
-              {!lobby?.players.length && <li className="roster-list__empty">No players yet. Be first in the circle.</li>}
+              {lobby && !lobby.players.length && <li className="roster-list__empty">No players yet. Be first in the circle.</li>}
             </ol>
           </div>
         </div>

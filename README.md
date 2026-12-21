@@ -2,7 +2,7 @@
 
 **The market is social.** Gettat!!! is a two-round multiplayer survival game for Solana. Players lock a virtual lineup of five trading pairs, scramble into groups when a random number is called, and try to form the team with the strongest portfolio overlap. The winning team shares a USDC prize pot; each winner's share depends on how their own lineup performed.
 
-> **Status:** the deterministic match rules engine, canonical five-pair lineup lock, verifiable price layer, MagicBlock VRF callback scaffold, Ephemeral Rollup grouping scaffold, devnet USDC escrow/settlement scaffold, responsive interface preview, wallet sign-in, funded devnet lobby, interactive First/Second Round surfaces, and an auditable results/proof surface are implemented. End-to-end chain wiring and production hardening remain in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
+> **Status:** the deterministic match rules engine, canonical five-pair lineup lock, verifiable price layer, MagicBlock VRF callback scaffold, Ephemeral Rollup grouping scaffold, devnet USDC escrow/settlement scaffold, responsive interface preview, wallet sign-in, seeded demo walkthrough, interactive First/Second Round surfaces, auditable results/proof surface, and release runbook are implemented. End-to-end chain wiring and production hardening remain explicit limitations.
 
 ![Gettat!!! grouping-symbol wordmark](docs/design/gettat-logo.svg)
 
@@ -65,6 +65,8 @@ Both rounds must show **First Round / 1 of 2** or **Second Round / 2 of 2** so p
 
 - [UI design PDF](docs/design/gettat-ui-design.pdf)
 - [Vector logo](docs/design/gettat-logo.svg)
+- [Judge demo runbook](docs/demo.md)
+- [Deployment checklist](docs/deployment.md)
 
 ## Implementation backlog
 

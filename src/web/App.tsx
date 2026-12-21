@@ -147,6 +147,49 @@ function LineupPreview() {
   );
 }
 
+const demoSteps = [
+  { number: '01', label: 'Lock five pairs', detail: 'Choose a virtual, equal-weight lineup. No selected asset is purchased.', target: '#interface', action: 'See the pair picker' },
+  { number: '02', label: 'Survive the call', detail: 'MagicBlock VRF calls 03. Join any complete room before the timer closes.', target: '#first-round', action: 'Play Round 1' },
+  { number: '03', label: 'Find your match', detail: 'Teams dissolve. A different VRF call asks survivors to regroup for overlap.', target: '#second-round', action: 'Play Round 2' },
+  { number: '04', label: 'Verify the receipt', detail: 'Inspect shared pairs, price snapshots, VRF proof, and the test-token payout ledger.', target: '#results', action: 'Open proof screen' },
+];
+
+function DemoGuide() {
+  return (
+    <section className="demo-guide section-pad" id="demo-guide" aria-labelledby="demo-guide-title">
+      <div className="page-width">
+        <div className="section-heading demo-guide__heading">
+          <div><span className="eyebrow">JUDGE WALKTHROUGH / 90 SECONDS</span><h2 id="demo-guide-title">Follow one complete match.</h2><p>Start here if this is your first time seeing Gettat!!!. The scripted surfaces are safe to explore without a wallet.</p></div>
+          <span className="count-pill">DEMO READY</span>
+        </div>
+        <ol className="demo-guide__steps">
+          {demoSteps.map(step => <li key={step.number} className="demo-guide__step panel"><span className="demo-guide__number">{step.number}</span><div><h3>{step.label}</h3><p>{step.detail}</p><a href={step.target}>{step.action} <span aria-hidden="true">↗</span></a></div></li>)}
+        </ol>
+        <div className="demo-guide__note"><strong>LIVE PATH</strong><span>The lobby accepts a Solana devnet wallet and test USDC when configured. The round panels and proof screen remain available as a seeded, read-only walkthrough.</span><a href="#architecture">See the architecture</a></div>
+      </div>
+    </section>
+  );
+}
+
+function ArchitectureDiagram() {
+  return (
+    <section className="architecture-section section-pad" id="architecture" aria-labelledby="architecture-title">
+      <div className="page-width">
+        <div className="section-heading section-heading--stacked"><span className="eyebrow">UNDER THE HOOD / SOLANA BLITZ</span><h2 id="architecture-title">Fast rooms. Verifiable outcomes.</h2><p>Every exciting moment has a clear boundary: speed in the rollup, proof and custody on Solana.</p></div>
+        <div className="architecture-map" role="img" aria-label="Architecture flow from wallet and lineup through MagicBlock VRF and Ephemeral Rollups to Solana escrow and proof">
+          <div className="architecture-node architecture-node--lime"><span>01</span><strong>Wallet + lineup</strong><small>Five canonical pairs<br />Equal virtual weight</small></div>
+          <span className="architecture-arrow" aria-hidden="true">→</span>
+          <div className="architecture-node architecture-node--lilac"><span>02</span><strong>MagicBlock VRF</strong><small>Two unbiased calls<br />Proof + callback record</small></div>
+          <span className="architecture-arrow" aria-hidden="true">→</span>
+          <div className="architecture-node architecture-node--blue"><span>03</span><strong>Ephemeral Rollup</strong><small>Atomic room joins<br />Fast regrouping state</small></div>
+          <span className="architecture-arrow" aria-hidden="true">→</span>
+          <div className="architecture-node architecture-node--ink"><span>04</span><strong>Solana escrow</strong><small>Score commitment<br />Test-token settlement</small></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function MomentsPreview() {
   const [activeMoment, setActiveMoment] = useState<MomentKey>('survival');
 
@@ -198,7 +241,7 @@ export default function App() {
                 <path d="M4 14 14 4M6 4h8v8" />
               </svg>
             </a>
-            <a className="button button--outline" href="#how-it-works">How it works</a>
+            <a className="button button--outline" href="#demo-guide">90-sec walkthrough</a>
           </div>
           <div className="hero__facts">
             <span>5 VIRTUAL PAIRS</span><span>2 ROUNDS</span><span>1 WINNING TEAM</span>
@@ -209,11 +252,15 @@ export default function App() {
 
       <LobbyPanel />
 
+      <DemoGuide />
+
       <FirstRoundPanel />
 
       <SecondRoundPanel />
 
       <ResultsPanel />
+
+      <ArchitectureDiagram />
 
       <section className="how-section section-pad" id="how-it-works" aria-labelledby="how-title">
         <div className="page-width">
