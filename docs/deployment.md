@@ -1,6 +1,17 @@
 # Deployment checklist
 
-Gettat!!! is configured for a single Railway service (or any Node host) that builds the Vite client and starts the API with `npm start`. `railway.json` defines the build command, start command, and `/api/health` health check.
+Gettat!!! now has two supported deployment paths:
+
+- Vercel serves the Vite frontend.
+- Supabase hosts the wallet-authenticated Edge Function API and Postgres lobby state.
+
+The Supabase API endpoint is:
+
+```text
+https://<project-ref>.supabase.co/functions/v1/gettat-api
+```
+
+Set this as the Vercel build-time variable `VITE_API_BASE_URL`. The publishable Supabase key is not required by the Edge Function client; the function keeps its service-role key server-side.
 
 Required runtime variables:
 
@@ -14,12 +25,14 @@ PRICE_SOURCE_URL=https://api.coingecko.com/api/v3/simple/price
 VITE_APP_STAGE=devnet-demo
 ```
 
+For the Supabase Edge Function, configure `SOLANA_RPC_URL`, `TEST_USDC_MINT`, `GETTAT_ESCROW_WALLET`, and `GETTAT_STAKE_USDC` as function secrets. Without `GETTAT_ESCROW_WALLET`, the API intentionally reports an unconfigured stake and rejects deposits.
+
 The MagicBlock and escrow program IDs are listed in `.env.example` and the proof screen. They are configuration references, not a claim that this MVP has production settlement wiring. The deployed service must use a persistent volume for `data/`; otherwise the single-lobby state resets on restart.
 
 Before publishing a link:
 
 - Run `npm run typecheck`, `npm test`, `npm run test:e2e`, `npm run lint`, and `npm run build`.
-- Open `/api/health` and verify the UI loads from the same origin.
+- Open `/api/health` and verify the UI loads from the same origin (or call the Supabase function health route directly).
 - Fund the escrow wallet with devnet SOL and the configured test USDC.
 - Test Phantom/Solflare sign-in, exact stake deposit, SSE roster update, and lineup lock.
 - Capture a real VRF callback and settlement transaction before adding explorer links to the submission.

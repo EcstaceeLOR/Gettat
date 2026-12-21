@@ -40,6 +40,8 @@ type PairDefinition = { id: string; displayName: string; base: string; quote: st
 type Balance = { sol: string; testUsdc: string; network: 'devnet' };
 
 const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_APP_STAGE === 'vercel-demo';
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const sessionTokenKey = 'gettat_session_token';
 const demoLobby: LobbySnapshot = {
   version: 0,
   phase: 'portfolio-lock',
@@ -60,7 +62,10 @@ const demoLobby: LobbySnapshot = {
 };
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: 'same-origin', ...options });
+  const requestHeaders = new Headers(options?.headers);
+  const token = localStorage.getItem(sessionTokenKey);
+  if (token) requestHeaders.set('authorization', `Bearer ${token}`);
+  const response = await fetch(`${apiBase}${path}`, { credentials: 'include', ...options, headers: requestHeaders });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || `Request failed (${response.status})`);
   return data as T;
@@ -112,7 +117,8 @@ export function LobbyPanel() {
     api<Balance>('/api/balance')
       .then(value => { setBalance(value); setBalanceStatus('ready'); })
       .catch(() => { setBalance(null); setBalanceStatus('unavailable'); });
-    const events = new EventSource('/api/lobby/events');
+    const token = localStorage.getItem(sessionTokenKey);
+    const events = new EventSource(`${apiBase}/api/lobby/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
     events.addEventListener('snapshot', event => setLobby(JSON.parse((event as MessageEvent).data) as LobbySnapshot));
     return () => events.close();
   }, [wallet]);
@@ -129,8 +135,9 @@ export function LobbyPanel() {
       const challenge = await api<{ message: string }>(`/api/challenge?wallet=${encodeURIComponent(address)}`);
       const signed = await injected.signMessage(new TextEncoder().encode(challenge.message));
       const signature = signed instanceof Uint8Array ? signed : signed.signature;
-      await api('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' },
+      const session = await api<{ wallet: string; token: string }>('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ wallet: address, signature: bs58.encode(signature) }) });
+      localStorage.setItem(sessionTokenKey, session.token);
       setProvider(injected); setWallet(address); setMessage('Wallet connected. You can join the demo lobby.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Wallet connection was declined.'); }
     finally { setBusy(false); }
@@ -140,6 +147,7 @@ export function LobbyPanel() {
     setBusy(true);
     try {
       await api('/api/logout', { method: 'POST' });
+      localStorage.removeItem(sessionTokenKey);
       try { await provider?.disconnect(); } catch { /* The server session is already closed. */ }
       setProvider(null); setWallet(null); setMessage('Wallet disconnected.');
     } catch { setMessage('Could not disconnect. Please retry.'); }
