@@ -15,13 +15,13 @@ npm install
 npm run dev
 ```
 
-Vite serves the app and proxies `/api` to the local API server. For the deployed Supabase backend, set `VITE_API_BASE_URL` to the deployed function URL.
+Vite serves the app and proxies `/api` to the local API server when `VITE_API_BASE_URL` is set to an empty string. Hosted builds default to the existing Supabase Edge Function URL; set `VITE_API_BASE_URL` to override it.
 
 ## Frontend configuration
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_API_BASE_URL` | Supabase Edge Function URL; leave blank when using the local Vite proxy. |
+| `VITE_API_BASE_URL` | Supabase Edge Function URL; defaults to the Mingle project function. |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Public WalletConnect Cloud Project ID, required for WalletConnect mobile sessions. |
 
 Do not place service role keys or other server secrets in `VITE_` variables.

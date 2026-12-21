@@ -40,7 +40,7 @@ declare global {
   interface ImportMetaEnv { readonly VITE_WALLETCONNECT_PROJECT_ID?: string }
 }
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? '' : 'https://qldhoimqdxwuaylvvlmz.supabase.co/functions/v1/gettat-api')).replace(/\/$/, '');
 const sessionTokenKey = 'mingle_session_token';
 const legacySessionTokenKey = 'gettat_session_token';
 const walletConnectProjectId = (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || '').trim();
@@ -69,9 +69,10 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const requestHeaders = new Headers(options?.headers);
   const token = readToken();
   if (token) requestHeaders.set('authorization', 'Bearer ' + token);
-  const response = await fetch(apiBase + path, { credentials: 'include', ...options, headers: requestHeaders });
-  let data: { message?: string } = {};
-  try { data = await response.json() as { message?: string }; } catch { /* The API may return an empty response. */ }
+  const response = await fetch(apiBase + path, { credentials: apiBase ? 'omit' : 'include', ...options, headers: requestHeaders });
+  let data: { message?: string };
+  try { data = await response.json() as { message?: string }; }
+  catch { throw new Error('Mingle API returned an invalid response. Please try again shortly.'); }
   if (!response.ok) throw new Error(data.message || 'Request failed (' + response.status + ')');
   return data as T;
 }
@@ -455,7 +456,7 @@ function MatchPage({ lobby, navigate }: { lobby: LobbySnapshot | null; navigate:
       <figcaption className="scene-card__caption"><strong>Every round starts with a call.</strong><span>Live match grouping is not open for this lobby yet.</span></figcaption>
     </figure>
     <Card className="match-status-card"><div className="match-status-card__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><circle cx="22" cy="25" r="7" /><circle cx="42" cy="25" r="7" /><circle cx="32" cy="41" r="7" /></svg></div><div><p className="eyebrow">CURRENT LOBBY</p><h2>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup is open.' : 'The lobby is still forming.'}</h2><p>{lobby ? lockedCount + ' of ' + lobby.players.length + ' joined players have locked a lineup.' : 'Loading current lobby state…'} The live grouping rounds have not opened for this lobby yet.</p><div className="match-status-card__actions"><Button onClick={() => navigate('/lobby')}>View lobby <span aria-hidden="true">→</span></Button><Button tone="secondary" onClick={() => navigate('/portfolio')}>Open portfolio</Button></div></div></Card>
-    <div className="match-rules"><div><span>ROUND 1 / 2</span><strong>Survive the call</strong><p>Players form a group of the called size before the countdown ends.</p></div><div><span>ROUND 2 / 2</span><strong>Find a new group</strong><p>Survivors regroup. The top team is ranked by shared virtual pairs.</p></div><div><span>THE WIN</span><strong>Equal pair scoring</strong><p>Every shared pair has the same value in the overlap score.</p></div></div>
+    <div className="match-rules"><div><span>ROUND 1 / 2</span><strong>Survive the call</strong><p>Choose a room before the deadline. Choices stay hidden until the doors close.</p></div><div><span>ROUND 2 / 2</span><strong>Choose again</strong><p>Exact-size rooms advance. Overcrowded rooms draw survivors; underfilled rooms are eliminated.</p></div><div><span>THE WIN</span><strong>Shared pairs win</strong><p>Final teams rank by portfolio overlap. Every shared pair counts equally.</p></div></div>
   </>;
 }
 
