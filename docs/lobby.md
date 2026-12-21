@@ -22,7 +22,7 @@ npm run build
 PORT=3000 npm start
 ```
 
-The server binds to `0.0.0.0`, serves `dist/`, and stores the roster at `LOBBY_DATA_PATH` (default `data/lobby.json`). Use a persistent volume for that path when deploying the demo on one server instance. This file-backed coordinator is temporary; MagicBlock Ephemeral Rollups will own live match interactions in [issue #8](https://github.com/EcstaceeLOR/Gettat/issues/8).
+The server binds to `0.0.0.0`, serves `dist/`, and stores the roster at `LOBBY_DATA_PATH` (default `data/lobby.json`). Use a persistent volume for that path when deploying the demo on one server instance. This file-backed lobby remains the base-layer admission coordinator; live room interactions use the MagicBlock Ephemeral Rollup flow documented in [rollups.md](rollups.md).
 
 ## Authentication and state
 
