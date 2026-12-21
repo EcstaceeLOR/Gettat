@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import bs58 from 'bs58';
 import type { WalletConnectWalletAdapter } from '@walletconnect/solana-adapter';
 import { Button, BrandLogo, Card, EmptyState, PageIntro, PlayerAvatar, StatusPill } from './components.js';
+import arenaArtwork from './assets/mingle-arena.webp';
+import vaultArtwork from './assets/mingle-vault.webp';
+import portalArtwork from './assets/mingle-portal.webp';
+import finalRevealArtwork from './assets/mingle-final-reveal.webp';
 
 type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
 type LobbySnapshot = {
@@ -286,7 +290,7 @@ export default function App() {
       </div>
     </header>
 
-    <main id="main-content" className="page-width">
+    <main key={route} id="main-content" className="page-width page-transition" data-page={route}>
       {pageError && <div className="global-alert" role="alert"><strong>Could not load Mingle.</strong><span>{pageError}</span><Button tone="secondary" onClick={() => { setPageError(''); refreshLobby().catch(error => setPageError(error instanceof Error ? error.message : 'Refresh failed.')); }}>Retry</Button></div>}
       {route === 'home' && <HomePage lobby={lobby} readyCount={readyCount} navigate={navigate} />}
       {route === 'lobby' && <LobbyPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} readyCount={readyCount} busy={busy} message={message} connectInjected={connectInjected} connectWalletConnect={connectWalletConnect} onJoin={() => lobbyAction('join')} onReady={ready => lobbyAction('ready', ready)} navigate={navigate} />}
@@ -306,21 +310,28 @@ export default function App() {
 function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null; readyCount: number; navigate: (path: string) => void }) {
   return <>
     <section className="home-hero">
-      <div className="home-hero__copy">
+      <div className="home-hero__intro">
         <p className="eyebrow">A SOCIAL MARKET GAME ON SOLANA</p>
-        <h1>Find your people.<br /><em>Read the market.</em></h1>
+        <h1>Enter the <em>arena.</em></h1>
         <p className="home-hero__description">Build a virtual lineup of five trading pairs, then meet other players in a two-round team game. Your wallet is for identity; joining is free.</p>
-        <div className="home-hero__actions"><Button onClick={() => navigate('/lobby')}>Enter the lobby <span aria-hidden="true">↗</span></Button><a className="text-link" href="/portfolio" onClick={event => { event.preventDefault(); navigate('/portfolio'); }}>Build a portfolio <span aria-hidden="true">→</span></a></div>
-        <div className="home-hero__facts"><span><b>5</b> virtual pairs</span><span><b>2</b> team rounds</span><span><b>0</b> entry fee</span></div>
       </div>
-      <Card className="live-card">
-        <div className="live-card__heading"><div><p className="eyebrow">LIVE LOBBY</p><h2>Join the circle</h2></div><StatusPill tone={lobby?.phase === 'portfolio-lock' ? 'warm' : 'good'}>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup' : 'Open'}</StatusPill></div>
-        <div className="live-card__count"><strong>{lobby?.players.length ?? '—'}</strong><span>/ {lobby?.capacity ?? '—'} players</span></div>
-        <div className="live-card__meter" aria-label={(lobby?.players.length ?? 0) + ' players have joined'}><span style={{ width: lobby?.capacity ? Math.min(100, (lobby.players.length / lobby.capacity) * 100) + '%' : '0%' }} /></div>
-        <div className="live-card__details"><span>{readyCount} players ready</span><span>{lobby?.minPlayers ?? '—'} needed to start</span></div>
-        <Button className="live-card__button" onClick={() => navigate('/lobby')}>View live lobby <span aria-hidden="true">→</span></Button>
-        <p className="live-card__fine">Your wallet signs a login message only. No tokens are transferred.</p>
-      </Card>
+      <div className="home-arena-grid">
+        <figure className="scene-card scene-card--arena">
+          <img src={arenaArtwork} alt="A glowing violet and cyan arena with portals and floating cards" />
+          <div className="scene-card__topline"><span>MINGLE / LIVE ARENA</span><span>FREE ENTRY</span></div>
+          <figcaption className="scene-card__caption"><strong>Find your people.</strong><span>Read the market together.</span></figcaption>
+        </figure>
+        <Card className="live-card">
+          <div className="live-card__heading"><div><p className="eyebrow">MATCH STATUS</p><h2>Join the circle</h2></div><StatusPill tone={lobby?.phase === 'portfolio-lock' ? 'warm' : 'good'}>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup' : 'Open'}</StatusPill></div>
+          <div className="live-card__count"><strong>{lobby?.players.length ?? '—'}</strong><span>/ {lobby?.capacity ?? '—'} players</span></div>
+          <div className="live-card__meter" aria-label={(lobby?.players.length ?? 0) + ' players have joined'}><span style={{ width: lobby?.capacity ? Math.min(100, (lobby.players.length / lobby.capacity) * 100) + '%' : '0%' }} /></div>
+          <div className="live-card__details"><span>{readyCount} ready</span><span>{lobby?.minPlayers ?? '—'} needed to start</span></div>
+          <div className="live-card__format"><span>GAME FORMAT</span><strong>2 elimination rounds</strong><span>PORTFOLIO</span><strong>5 equal-weight pairs</strong></div>
+          <Button className="live-card__button" onClick={() => navigate('/lobby')}>Enter match <span aria-hidden="true">↗</span></Button>
+          <p className="live-card__fine">Your wallet signs a login message only. No tokens are transferred.</p>
+        </Card>
+      </div>
+        <div className="home-hero__facts"><span><b>5</b> virtual pairs</span><span><b>2</b> team rounds</span><span><b>0</b> entry fee</span></div>
     </section>
 
     <section className="home-how" aria-labelledby="how-title">
@@ -350,9 +361,14 @@ function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connec
 }) {
   const locked = lobby?.phase === 'portfolio-lock';
   return <>
-    <PageIntro eyebrow="LOBBY / FREE ENTRY" title="Join the circle." description="Connect with a Solana wallet, join the roster, then mark yourself ready. Joining is free; no tokens move.">
+    <PageIntro eyebrow="LOBBY / FREE ENTRY" title="Enter the arena." description="Connect with a Solana wallet, join the roster, then mark yourself ready. Joining is free; no tokens move.">
       <StatusPill tone={locked ? 'warm' : 'good'}>{locked ? 'Portfolio setup' : 'Open lobby'}</StatusPill>
     </PageIntro>
+    <figure className="scene-card scene-card--lobby">
+      <img src={arenaArtwork} alt="Violet and cyan portals surround the Mingle arena" />
+      <div className="scene-card__topline"><span>LIVE LOBBY / FREE ENTRY</span><span>{lobby?.players.length ?? '—'} / {lobby?.capacity ?? '—'} PLAYERS</span></div>
+      <figcaption className="scene-card__caption"><strong>Find your people.</strong><span>Assemble your circle and prepare your five-pair lineup.</span></figcaption>
+    </figure>
     <div className="lobby-grid">
       <Card className="account-card">
         <p className="eyebrow">YOUR PLACE</p>
@@ -398,9 +414,14 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
 }) {
   const canLock = lobby?.phase === 'portfolio-lock' && Boolean(ownPlayer) && !lockedLineup;
   return <>
-    <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="Build your lineup." description="Choose five active trading pairs. Every pair has equal value, and your selection is saved with your wallet for this lobby.">
+    <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="The card vault." description="Choose five active trading pairs. Every pair has equal value, and your selection is saved with your wallet for this lobby.">
       <span className="selection-counter">{lockedLineup?.length ?? draftLineup.length}<small> / 5 selected</small></span>
     </PageIntro>
+    <figure className="scene-card scene-card--vault">
+      <img src={vaultArtwork} alt="Five luminous card displays arranged inside a violet and cyan vault" />
+      <div className="scene-card__topline"><span>PORTFOLIO / STRATEGY</span><span>FIVE EQUAL PAIRS</span></div>
+      <figcaption className="scene-card__caption"><strong>Choose your five.</strong><span>Build a virtual lineup. No assets are purchased or held.</span></figcaption>
+    </figure>
     {!wallet ? <Card><EmptyState title="Connect to build your portfolio" description="Your lineup is saved to your wallet’s lobby entry. Join the lobby before locking it." action={<Button onClick={() => navigate('/lobby')}>Go to lobby <span aria-hidden="true">→</span></Button>} /></Card> : !ownPlayer ? <Card><EmptyState title="Join before choosing pairs" description="Pair selection belongs to the live lobby. Join there first, then return here to build your lineup." action={<Button onClick={() => navigate('/lobby')}>Join the lobby <span aria-hidden="true">→</span></Button>} /></Card> : <>
       <div className="portfolio-workspace">
         <Card className="pair-library"><div className="card-heading"><div><p className="eyebrow">AVAILABLE PAIRS</p><h2>Choose your five</h2></div>{lockedLineup ? <StatusPill tone="warm">Locked</StatusPill> : <span className="selection-counter">{draftLineup.length}<small> / 5</small></span>}</div>
@@ -427,15 +448,27 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
 function MatchPage({ lobby, navigate }: { lobby: LobbySnapshot | null; navigate: (path: string) => void }) {
   const lockedCount = lobby ? Object.keys(lobby.lineups).length : 0;
   return <>
-    <PageIntro eyebrow="MATCH / LIVE STATUS" title="Your next round." description="See the state of the current lobby before a match begins. Round calls and team joins appear here when the game opens." />
+    <PageIntro eyebrow="MATCH / LIVE STATUS" title="The portal call." description="See the current lobby state before a match begins. Live round calls and team joins will appear here when the game opens." />
+    <figure className="scene-card scene-card--portal">
+      <img src={portalArtwork} alt="A glowing portal chamber with violet and cyan gateways" />
+      <div className="scene-card__topline"><span>MATCH STATUS / FORMING</span><span>ROUND 1 OF 2</span></div>
+      <figcaption className="scene-card__caption"><strong>Every round starts with a call.</strong><span>Live match grouping is not open for this lobby yet.</span></figcaption>
+    </figure>
     <Card className="match-status-card"><div className="match-status-card__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><circle cx="22" cy="25" r="7" /><circle cx="42" cy="25" r="7" /><circle cx="32" cy="41" r="7" /></svg></div><div><p className="eyebrow">CURRENT LOBBY</p><h2>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup is open.' : 'The lobby is still forming.'}</h2><p>{lobby ? lockedCount + ' of ' + lobby.players.length + ' joined players have locked a lineup.' : 'Loading current lobby state…'} The live grouping rounds have not opened for this lobby yet.</p><div className="match-status-card__actions"><Button onClick={() => navigate('/lobby')}>View lobby <span aria-hidden="true">→</span></Button><Button tone="secondary" onClick={() => navigate('/portfolio')}>Open portfolio</Button></div></div></Card>
-    <div className="match-rules"><div><span>ROUND 1</span><strong>Find a group</strong><p>Players form a group of the called size before the countdown ends.</p></div><div><span>ROUND 2</span><strong>Find a new group</strong><p>Survivors regroup. The top team is ranked by shared virtual pairs.</p></div><div><span>WINNER</span><strong>Equal pair scoring</strong><p>Every shared pair has the same value in the overlap score.</p></div></div>
+    <div className="match-rules"><div><span>ROUND 1 / 2</span><strong>Survive the call</strong><p>Players form a group of the called size before the countdown ends.</p></div><div><span>ROUND 2 / 2</span><strong>Find a new group</strong><p>Survivors regroup. The top team is ranked by shared virtual pairs.</p></div><div><span>THE WIN</span><strong>Equal pair scoring</strong><p>Every shared pair has the same value in the overlap score.</p></div></div>
   </>;
 }
 
 function ResultsPage({ navigate }: { navigate: (path: string) => void }) {
   return <>
-    <PageIntro eyebrow="RESULTS / YOUR RECORD" title="Match history." description="Completed match outcomes belong here, including the winning team and its shared-pair score." />
-    <Card><EmptyState title="No completed matches to show" description="Mingle has no completed match result available for this account yet. Join the live lobby to start preparing your lineup." action={<Button onClick={() => navigate('/lobby')}>Open the lobby <span aria-hidden="true">→</span></Button>} /></Card>
+    <PageIntro eyebrow="RESULTS / YOUR RECORD" title="The final reveal." description="Completed match outcomes belong here, including the winning team and its shared-pair score." />
+    <div className="results-showcase">
+      <figure className="scene-card scene-card--results">
+        <img src={finalRevealArtwork} alt="Players celebrate beneath a glowing trophy in the Mingle arena" />
+        <div className="scene-card__topline"><span>RESULTS / MATCH HISTORY</span><span>VERIFIABLE OUTCOMES</span></div>
+        <figcaption className="scene-card__caption"><strong>Play together. Win together.</strong><span>Every result will show how the winning team was chosen.</span></figcaption>
+      </figure>
+      <Card className="results-empty-card"><EmptyState title="No completed matches yet" description="There is no match result to show for this account. Join the live lobby to start preparing your lineup." action={<Button onClick={() => navigate('/lobby')}>Enter the lobby <span aria-hidden="true">↗</span></Button>} /></Card>
+    </div>
   </>;
 }
