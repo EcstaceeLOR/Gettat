@@ -30,4 +30,4 @@ npm run build
 
 `npm run build` emits a site to `dist/` and a Node API to `rules-dist/`. Use `npm start` to serve both from one origin. The match rules test output uses `rules-dist/` so it cannot overwrite the web bundle.
 
-The next integration is [issue #4](https://github.com/EcstaceeLOR/Gettat/issues/4) for real lineup data. MagicBlock VRF and Ephemeral Rollups are tracked in [#6](https://github.com/EcstaceeLOR/Gettat/issues/6) and [#8](https://github.com/EcstaceeLOR/Gettat/issues/8). Production payout and refund settlement remain in [#7](https://github.com/EcstaceeLOR/Gettat/issues/7).
+The next integration is [issue #4](https://github.com/EcstaceeLOR/Gettat/issues/4) for real lineup data. The MagicBlock VRF callback scaffold is documented in [`docs/vrf.md`](vrf.md); Ephemeral Rollup gameplay remains tracked in [#8](https://github.com/EcstaceeLOR/Gettat/issues/8). Production payout and refund settlement remain in [#7](https://github.com/EcstaceeLOR/Gettat/issues/7).

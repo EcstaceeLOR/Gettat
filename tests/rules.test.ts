@@ -77,6 +77,20 @@ test('VRF mapping is deterministic, order independent and unbiased', () => {
   expectCode(() => selectGroupSize([2, 3, 4], (1n << 256n) - 1n), 'VRF_RETRY_REQUIRED');
 });
 
+test('VRF reveal persists request, callback and proof evidence', () => {
+  let state = firstGrouping(11, 1n);
+  assert.equal(state.firstCall?.size, 3);
+  assert.equal(state.firstCall?.requestId, undefined);
+  state = act(lockedMatch(11), { type: 'REQUEST_FIRST_CALL' });
+  state = act(state, {
+    type: 'REVEAL_FIRST_CALL', vrfValue: 1n, nowMs: 1000,
+    requestId: 'vrf-request-1', requestTx: 'request-tx-1', callbackTx: 'callback-tx-1', proof: 'proof-1',
+  });
+  assert.deepEqual({ requestId: state.firstCall?.requestId, requestTx: state.firstCall?.requestTx, callbackTx: state.firstCall?.callbackTx, proof: state.firstCall?.proof }, {
+    requestId: 'vrf-request-1', requestTx: 'request-tx-1', callbackTx: 'callback-tx-1', proof: 'proof-1',
+  });
+});
+
 test('five-pair lineups are unique, immutable snapshots for overlap scoring', () => {
   const input = ['A', 'B', 'C', 'D', 'E'];
   const snapshot = validateLineup(input);

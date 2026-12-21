@@ -83,6 +83,9 @@ out
 dist
 rules-dist/
 data/
+target/
+anchor-test-ledger/
+.anchor/
 .output
 
 # NitroJS

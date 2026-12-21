@@ -33,6 +33,11 @@ export interface GroupCall {
   /** Decimal representation of the 256-bit VRF output. */
   readonly vrfValue: string;
   readonly revealedAtMs: number;
+  /** MagicBlock request/callback evidence. Unit tests may omit these fields; production callbacks must persist them. */
+  readonly requestId?: string;
+  readonly requestTx?: string;
+  readonly callbackTx?: string;
+  readonly proof?: string;
 }
 
 export interface Room {
@@ -81,13 +86,13 @@ export type MatchAction = Versioned & (
   | { readonly type: 'START_PORTFOLIO_LOCK' }
   | { readonly type: 'LOCK_LINEUP'; readonly playerId: string; readonly pairIds: readonly string[] }
   | { readonly type: 'REQUEST_FIRST_CALL' }
-  | { readonly type: 'REVEAL_FIRST_CALL'; readonly vrfValue: bigint; readonly nowMs: number }
+  | { readonly type: 'REVEAL_FIRST_CALL'; readonly vrfValue: bigint; readonly nowMs: number; readonly requestId?: string; readonly requestTx?: string; readonly callbackTx?: string; readonly proof?: string }
   | { readonly type: 'OPEN_ROOM'; readonly playerId: string; readonly roomId: string; readonly nowMs: number }
   | { readonly type: 'JOIN_ROOM'; readonly playerId: string; readonly roomId: string; readonly nowMs: number }
   | { readonly type: 'LEAVE_ROOM'; readonly playerId: string; readonly nowMs: number }
   | { readonly type: 'CLOSE_FIRST_ROUND'; readonly nowMs: number }
   | { readonly type: 'REQUEST_SECOND_CALL' }
-  | { readonly type: 'REVEAL_SECOND_CALL'; readonly vrfValue: bigint; readonly nowMs: number }
+  | { readonly type: 'REVEAL_SECOND_CALL'; readonly vrfValue: bigint; readonly nowMs: number; readonly requestId?: string; readonly requestTx?: string; readonly callbackTx?: string; readonly proof?: string }
   | { readonly type: 'CLOSE_SECOND_ROUND'; readonly nowMs: number }
   | { readonly type: 'RECORD_SETTLEMENT'; readonly transactionId: string }
   | { readonly type: 'RECORD_REFUND'; readonly transactionId: string }
@@ -110,6 +115,18 @@ function requireTimestamp(value: number): void {
       !Number.isSafeInteger(value + GROUPING_DURATION_MS)) {
     fail('INVALID_TIME', 'Expected a nonnegative millisecond timestamp with room for the deadline');
   }
+}
+
+function vrfEvidence(action: { requestId?: string; requestTx?: string; callbackTx?: string; proof?: string }): Pick<GroupCall, 'requestId' | 'requestTx' | 'callbackTx' | 'proof'> {
+  const values = [action.requestId, action.requestTx, action.callbackTx, action.proof];
+  if (values.some(value => value !== undefined && (!value || value.trim() !== value))) fail('INVALID_VRF_EVIDENCE', 'VRF evidence fields must be nonempty when supplied');
+  if (values.some(value => value !== undefined) && values.some(value => value === undefined)) fail('INVALID_VRF_EVIDENCE', 'VRF request, callback and proof evidence must be complete');
+  const evidence: { requestId?: string; requestTx?: string; callbackTx?: string; proof?: string } = {};
+  if (action.requestId !== undefined) evidence.requestId = action.requestId;
+  if (action.requestTx !== undefined) evidence.requestTx = action.requestTx;
+  if (action.callbackTx !== undefined) evidence.callbackTx = action.callbackTx;
+  if (action.proof !== undefined) evidence.proof = action.proof;
+  return evidence;
 }
 
 function requireEntrant(state: MatchState, playerId: string): void {
@@ -268,10 +285,11 @@ export function transition(state: MatchState, action: MatchAction): MatchState {
       requirePhase(state, 'first-call');
       requireTimestamp(action.nowMs);
       const size = selectGroupSize(state.pendingEligibleSizes, action.vrfValue);
+      const evidence = vrfEvidence(action);
       return next(state, {
         phase: 'first-grouping', firstCall: {
           size, eligibleSizes: [...state.pendingEligibleSizes], vrfValue: action.vrfValue.toString(),
-          revealedAtMs: action.nowMs,
+          revealedAtMs: action.nowMs, ...evidence,
         },
         pendingEligibleSizes: [], deadlineMs: action.nowMs + GROUPING_DURATION_MS,
         lastEventAtMs: action.nowMs, currentRooms: [],
@@ -340,10 +358,11 @@ export function transition(state: MatchState, action: MatchAction): MatchState {
       requireTimestamp(action.nowMs);
       if (state.lastEventAtMs !== null && action.nowMs < state.lastEventAtMs) fail('STALE_TIME', 'Call time moved backward');
       const size = selectGroupSize(state.pendingEligibleSizes, action.vrfValue);
+      const evidence = vrfEvidence(action);
       return next(state, {
         phase: 'second-grouping', secondCall: {
           size, eligibleSizes: [...state.pendingEligibleSizes], vrfValue: action.vrfValue.toString(),
-          revealedAtMs: action.nowMs,
+          revealedAtMs: action.nowMs, ...evidence,
         },
         pendingEligibleSizes: [], deadlineMs: action.nowMs + GROUPING_DURATION_MS,
         lastEventAtMs: action.nowMs, currentRooms: [],
