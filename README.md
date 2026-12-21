@@ -2,7 +2,7 @@
 
 **The market is social.** Gettat!!! is a two-round multiplayer survival game for Solana. Players lock a virtual lineup of five trading pairs, scramble into groups when a random number is called, and try to form the team with the strongest portfolio overlap. The winning team shares a USDC prize pot; each winner's share depends on how their own lineup performed.
 
-> **Status:** the deterministic match rules engine is implemented. The web app, MagicBlock integration, and onchain escrow are still in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
+> **Status:** the deterministic match rules engine and responsive interface preview are implemented. Wallet connection, MagicBlock integration, multiplayer state, and onchain escrow are still in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
 
 ![Gettat!!! grouping-symbol wordmark](docs/design/gettat-logo.svg)
 
@@ -36,7 +36,7 @@ Prices need a documented source, timestamp, and quote normalization. Missing or 
 - **Ephemeral Rollups** are the planned live interaction layer for fast, atomic room joins and visible multiplayer state. Final groups and eliminations must be committed before scoring and settlement.
 - **Solana** holds the prize escrow and final payout/refund record. A virtual lineup never implies custody of the selected assets.
 
-The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation. The shared [rules engine](docs/rules-engine.md) already defines the match phases and deterministic calculations; it does not call MagicBlock or Solana yet.
+The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation. The shared [rules engine](docs/rules-engine.md) already defines the match phases and deterministic calculations; it does not call MagicBlock or Solana yet. The [frontend foundation](docs/frontend.md) is currently an interactive design preview with sample data.
 
 ```mermaid
 flowchart LR
@@ -86,15 +86,23 @@ Issues are ordered for a one-week MVP. **P0** is required for a complete playabl
 
 ## Local development
 
-The rules engine requires Node.js 20 or newer:
+Use Node.js 22.12 or newer. The rules engine and frontend share one package:
 
 ```sh
 npm ci
-npm run typecheck
-npm test
+npm run dev
 ```
 
-See the [rules engine guide](docs/rules-engine.md) for the API and integration boundaries. [Issue #2](https://github.com/EcstaceeLOR/Gettat/issues/2) will add the runnable web app; the onchain and MagicBlock issues will add their own environment and test commands.
+The development server runs at `http://localhost:5173/` by default. For a production bundle and checks:
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+The static site is emitted to `dist/`. Copy `.env.example` to `.env.local` if you need to change the public stage label; never place secrets in `VITE_` variables. See the [rules engine guide](docs/rules-engine.md) and [frontend guide](docs/frontend.md) for integration boundaries. The onchain and MagicBlock issues will add their own environment and test commands.
 
 ## License
 
