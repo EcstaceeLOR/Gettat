@@ -10,7 +10,7 @@ type Options = {
   lobby: LobbyStore;
   auth: WalletAuth;
   balanceFor: (wallet: string) => Promise<Balance>;
-  verifyDeposit: (wallet: string, signature: string) => Promise<void>;
+  verifyDeposit?: (wallet: string, signature: string) => Promise<void>;
   distDir: string;
 };
 
@@ -38,8 +38,15 @@ async function bodyJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   } catch { throw new AuthError('INVALID_BODY', 'Expected a JSON object'); }
 }
 
+function tokenFrom(req: IncomingMessage): string | undefined {
+  const authorization = req.headers.authorization;
+  if (authorization?.toLowerCase().startsWith('bearer ')) return authorization.slice(7).trim();
+  try { return new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`).searchParams.get('token') || cookie(req); }
+  catch { return cookie(req); }
+}
+
 function requireWallet(req: IncomingMessage, auth: WalletAuth): string {
-  const wallet = auth.walletFor(cookie(req));
+  const wallet = auth.walletFor(tokenFrom(req));
   if (!wallet) throw new AuthError('UNAUTHORIZED', 'Connect and sign in with your wallet');
   return wallet;
 }
@@ -50,7 +57,7 @@ const contentTypes: Record<string, string> = {
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verifyDepositFn, distDir }: Options): Server {
+export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): Server {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -69,14 +76,14 @@ export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verify
         const token = auth.verify(body.wallet, body.signature);
         const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
         res.setHeader('set-cookie', `gettat_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${secure}`);
-        return sendJson(res, 200, { wallet: body.wallet });
+        return sendJson(res, 200, { wallet: body.wallet, token });
       }
       if (path === '/api/me' && req.method === 'GET') {
-        const wallet = auth.walletFor(cookie(req));
+        const wallet = auth.walletFor(tokenFrom(req));
         return sendJson(res, 200, { wallet });
       }
       if (path === '/api/logout' && req.method === 'POST') {
-        auth.logout(cookie(req));
+        auth.logout(tokenFrom(req));
         res.setHeader('set-cookie', 'gettat_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
         return sendJson(res, 200, { wallet: null });
       }
@@ -100,11 +107,11 @@ export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verify
       if (path === '/api/lobby/join' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);
         const body = await bodyJson(req);
-        if (!Number.isSafeInteger(body.expectedVersion) || typeof body.depositSignature !== 'string') {
-          throw new AuthError('INVALID_BODY', 'Lobby version and deposit signature are required');
+        if (!Number.isSafeInteger(body.expectedVersion)) {
+          throw new AuthError('INVALID_BODY', 'Lobby version is required');
         }
-        await verifyDepositFn(wallet, body.depositSignature);
-        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number, body.depositSignature));
+        const freeEntryId = typeof body.depositSignature === 'string' ? body.depositSignature : `free-${wallet}-${Date.now()}`;
+        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number, freeEntryId));
       }
       if (path === '/api/lobby/ready' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);

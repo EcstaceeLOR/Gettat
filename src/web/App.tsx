@@ -1,283 +1,441 @@
-import { useState } from 'react';
-import { FirstRoundPanel } from './FirstRoundPanel.js';
-import { SecondRoundPanel } from './SecondRoundPanel.js';
-import { ResultsPanel } from './ResultsPanel.js';
-import { LobbyPanel } from './LobbyPanel.js';
-import {
-  AppShell,
-  Button,
-  ImpactBalloon,
-  PairCard,
-  PlayerToken,
-  RoundBadge,
-  moments,
-  type MomentKey,
-  type PairPreview,
-} from './components.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import bs58 from 'bs58';
+import type { WalletConnectWalletAdapter } from '@walletconnect/solana-adapter';
+import { Button, BrandLogo, Card, EmptyState, PageIntro, PlayerAvatar, StatusPill } from './components.js';
 
-const samplePairs: PairPreview[] = [
-  { id: 'sol-usdc', label: 'SOL / USDC', change: '+2.34%' },
-  { id: 'btc-usdc', label: 'BTC / USDC', change: '+0.91%' },
-  { id: 'eth-usdc', label: 'ETH / USDC', change: '−0.42%' },
-  { id: 'jup-sol', label: 'JUP / SOL', change: '+4.82%' },
-  { id: 'trump-usdt', label: 'TRUMP / USDT', change: '+1.70%' },
-  { id: 'bonk-sol', label: 'BONK / SOL', change: '+8.12%' },
-  { id: 'pyth-usdc', label: 'PYTH / USDC', change: '−1.53%' },
-  { id: 'ray-sol', label: 'RAY / SOL', change: '+3.64%' },
-  { id: 'sigma-sol', label: 'SIGMA / SOL', change: '+5.28%' },
-];
-
-const initialSelection = samplePairs.slice(0, 5).map(pair => pair.id);
-const momentOrder: MomentKey[] = ['survival', 'grouped', 'strategy', 'eliminated'];
-const momentLabels: Record<MomentKey, string> = {
-  survival: 'First Round',
-  grouped: 'Grouped',
-  strategy: 'Second Round',
-  eliminated: 'Eliminated',
+type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
+type LobbySnapshot = {
+  version: number;
+  phase: 'open' | 'portfolio-lock';
+  players: { wallet: string; ready: boolean; joinedAtMs: number }[];
+  eliminatedWallets: string[];
+  capacity: number;
+  minPlayers: number;
+  entry: 'free';
+  pairs: PairDefinition[];
+  lineups: Record<string, string[]>;
 };
+type Signer = {
+  signMessage?: (message: Uint8Array) => Promise<Uint8Array | { signature: Uint8Array }>;
+  disconnect?: () => Promise<void>;
+};
+type InjectedWallet = Signer & {
+  isPhantom?: boolean;
+  isSolflare?: boolean;
+  publicKey?: { toBase58(): string };
+  connect(): Promise<unknown>;
+};
+type Route = 'home' | 'lobby' | 'portfolio' | 'match' | 'results';
 
-function ArenaPreview() {
-  const players = [
-    { initials: 'YO', name: 'You', tone: 'blue' as const },
-    { initials: 'NI', name: 'Nia', tone: 'blue' as const },
-    { initials: 'KA', name: 'Kai', tone: 'ink' as const },
-    { initials: 'RY', name: 'Rey', tone: 'blue' as const },
-    { initials: 'ME', name: 'Mel', tone: 'blue' as const },
-    { initials: 'JO', name: 'Jo', tone: 'ink' as const },
-    { initials: 'AL', name: 'Alex', tone: 'blue' as const },
-    { initials: 'TE', name: 'Tee', tone: 'lilac' as const },
-  ];
-
-  return (
-    <section className="arena-card" aria-label="Illustration of a Gettat!!! group call">
-      <div className="arena-card__top">
-        <span className="eyebrow">MATCH PREVIEW / SAMPLE</span>
-        <RoundBadge round={1} />
-      </div>
-      <div className="arena-ring" aria-hidden="true">
-        <div className="arena-ring__orbit" />
-        {players.map((player, index) => (
-          <PlayerToken key={player.initials} {...player} className={`arena-ring__player arena-ring__player--${index + 1}`} />
-        ))}
-        <div className="arena-ring__call">
-          <span>VRF CALL</span>
-          <strong>03</strong>
-          <span>PER ROOM</span>
-        </div>
-      </div>
-      <div className="arena-card__bottom">
-        <div>
-          <span className="eyebrow">ROOM A / OPEN</span>
-          <strong>Find your people.</strong>
-        </div>
-        <div className="room-slots">
-          <span className="sr-only">Sample room with two of three spots occupied</span>
-          <PlayerToken initials="YO" name="You" tone="blue" />
-          <PlayerToken initials="NI" name="Nia" tone="ink" />
-          <span className="room-slots__empty" aria-hidden="true">+</span>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function LineupPreview() {
-  const [selected, setSelected] = useState<string[]>(initialSelection);
-  const selectedPairs = selected
-    .map(id => samplePairs.find(pair => pair.id === id))
-    .filter((pair): pair is PairPreview => pair !== undefined);
-
-  function togglePair(id: string) {
-    setSelected(current => current.includes(id)
-      ? current.filter(pairId => pairId !== id)
-      : current.length < 5 ? [...current, id] : current);
+declare global {
+  interface Window {
+    phantom?: { solana?: InjectedWallet };
+    solana?: InjectedWallet;
+    solflare?: InjectedWallet;
   }
-
-  return (
-    <section className="interface-section section-pad" id="interface" aria-labelledby="interface-title">
-      <div className="page-width">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">01 / 05 PAIRS · INTERFACE PREVIEW</span>
-            <h2 id="interface-title">Pick your portfolio.</h2>
-            <p>Five virtual pairs. Equal weight. Every shared pair has equal value.</p>
-          </div>
-          <span className="count-pill">{String(selected.length).padStart(2, '0')} / 05 SELECTED</span>
-        </div>
-        <div className="portfolio-layout">
-          <div className="pair-library panel">
-            <div className="panel-heading">
-              <span className="eyebrow">PAIR LIBRARY</span>
-              <span className="panel-heading__note">Illustrative pairs and price moves</span>
-            </div>
-            <div className="pair-grid">
-              {samplePairs.map(pair => (
-                <PairCard
-                  key={pair.id}
-                  pair={pair}
-                  selected={selected.includes(pair.id)}
-                  disabled={selected.length === 5 && !selected.includes(pair.id)}
-                  onToggle={togglePair}
-                />
-              ))}
-            </div>
-          </div>
-          <aside className="lineup-panel panel" aria-label="Selected virtual lineup">
-            <div className="panel-heading">
-              <span className="eyebrow">YOUR FIVE</span>
-              <span className="lineup-panel__fraction">{selected.length}/5</span>
-            </div>
-            <ol className="lineup-list">
-              {selectedPairs.map((pair, index) => (
-                <li key={pair.id}>
-                  <span>{String(index + 1).padStart(2, '0')}</span>
-                  <strong>{pair.label}</strong>
-                  <button type="button" aria-label={`Remove ${pair.label}`} onClick={() => togglePair(pair.id)}>×</button>
-                </li>
-              ))}
-            </ol>
-            <p className="lineup-panel__hint">This is a visual catalog preview. The live lobby below saves and locks your canonical five-pair lineup.</p>
-            <Button tone="outline" className="lineup-panel__reset" onClick={() => setSelected(initialSelection)}>
-              Reset sample lineup
-            </Button>
-          </aside>
-        </div>
-      </div>
-    </section>
-  );
+  interface ImportMetaEnv { readonly VITE_WALLETCONNECT_PROJECT_ID?: string }
 }
 
-const demoSteps = [
-  { number: '01', label: 'Lock five pairs', detail: 'Choose a virtual, equal-weight lineup. No selected asset is purchased.', target: '#interface', action: 'See the pair picker' },
-  { number: '02', label: 'Survive the call', detail: 'MagicBlock VRF calls 03. Join any complete room before the timer closes.', target: '#first-round', action: 'Play Round 1' },
-  { number: '03', label: 'Find your match', detail: 'Teams dissolve. A different VRF call asks survivors to regroup for overlap.', target: '#second-round', action: 'Play Round 2' },
-  { number: '04', label: 'Verify the receipt', detail: 'Inspect shared pairs, price snapshots, VRF proof, and the test-token payout ledger.', target: '#results', action: 'Open proof screen' },
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const sessionTokenKey = 'mingle_session_token';
+const legacySessionTokenKey = 'gettat_session_token';
+const walletConnectProjectId = (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || '').trim();
+const navigation: { path: string; label: string; route: Route }[] = [
+  { path: '/', label: 'Home', route: 'home' },
+  { path: '/lobby', label: 'Lobby', route: 'lobby' },
+  { path: '/portfolio', label: 'Portfolio', route: 'portfolio' },
+  { path: '/match', label: 'Match', route: 'match' },
+  { path: '/results', label: 'Results', route: 'results' },
 ];
 
-function DemoGuide() {
-  return (
-    <section className="demo-guide section-pad" id="demo-guide" aria-labelledby="demo-guide-title">
-      <div className="page-width">
-        <div className="section-heading demo-guide__heading">
-          <div><span className="eyebrow">JUDGE WALKTHROUGH / 90 SECONDS</span><h2 id="demo-guide-title">Follow one complete match.</h2><p>Start here if this is your first time seeing Gettat!!!. The scripted surfaces are safe to explore without a wallet.</p></div>
-          <span className="count-pill">DEMO READY</span>
-        </div>
-        <ol className="demo-guide__steps">
-          {demoSteps.map(step => <li key={step.number} className="demo-guide__step panel"><span className="demo-guide__number">{step.number}</span><div><h3>{step.label}</h3><p>{step.detail}</p><a href={step.target}>{step.action} <span aria-hidden="true">↗</span></a></div></li>)}
-        </ol>
-        <div className="demo-guide__note"><strong>LIVE PATH</strong><span>The lobby accepts a Solana devnet wallet and test USDC when configured. The round panels and proof screen remain available as a seeded, read-only walkthrough.</span><a href="#architecture">See the architecture</a></div>
-      </div>
-    </section>
-  );
+function routeFromPath(pathname: string): Route {
+  const path = pathname.replace(/\/$/, '') || '/';
+  return navigation.find(item => item.path === path)?.route || 'home';
 }
 
-function ArchitectureDiagram() {
-  return (
-    <section className="architecture-section section-pad" id="architecture" aria-labelledby="architecture-title">
-      <div className="page-width">
-        <div className="section-heading section-heading--stacked"><span className="eyebrow">UNDER THE HOOD / SOLANA BLITZ</span><h2 id="architecture-title">Fast rooms. Verifiable outcomes.</h2><p>Every exciting moment has a clear boundary: speed in the rollup, proof and custody on Solana.</p></div>
-        <div className="architecture-map" role="img" aria-label="Architecture flow from wallet and lineup through MagicBlock VRF and Ephemeral Rollups to Solana escrow and proof">
-          <div className="architecture-node architecture-node--lime"><span>01</span><strong>Wallet + lineup</strong><small>Five canonical pairs<br />Equal virtual weight</small></div>
-          <span className="architecture-arrow" aria-hidden="true">→</span>
-          <div className="architecture-node architecture-node--lilac"><span>02</span><strong>MagicBlock VRF</strong><small>Two unbiased calls<br />Proof + callback record</small></div>
-          <span className="architecture-arrow" aria-hidden="true">→</span>
-          <div className="architecture-node architecture-node--blue"><span>03</span><strong>Ephemeral Rollup</strong><small>Atomic room joins<br />Fast regrouping state</small></div>
-          <span className="architecture-arrow" aria-hidden="true">→</span>
-          <div className="architecture-node architecture-node--ink"><span>04</span><strong>Solana escrow</strong><small>Score commitment<br />Test-token settlement</small></div>
-        </div>
-      </div>
-    </section>
-  );
+function readToken(): string | null {
+  const current = localStorage.getItem(sessionTokenKey);
+  if (current) return current;
+  const old = localStorage.getItem(legacySessionTokenKey);
+  if (old) { localStorage.setItem(sessionTokenKey, old); localStorage.removeItem(legacySessionTokenKey); }
+  return old;
 }
 
-function MomentsPreview() {
-  const [activeMoment, setActiveMoment] = useState<MomentKey>('survival');
+async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const requestHeaders = new Headers(options?.headers);
+  const token = readToken();
+  if (token) requestHeaders.set('authorization', 'Bearer ' + token);
+  const response = await fetch(apiBase + path, { credentials: 'include', ...options, headers: requestHeaders });
+  let data: { message?: string } = {};
+  try { data = await response.json() as { message?: string }; } catch { /* The API may return an empty response. */ }
+  if (!response.ok) throw new Error(data.message || 'Request failed (' + response.status + ')');
+  return data as T;
+}
 
-  return (
-    <section className="moments-section section-pad" id="moments" aria-labelledby="moments-title">
-      <div className="page-width">
-        <div className="moments-section__top">
-          <div className="section-heading section-heading--stacked">
-            <span className="eyebrow">THE MOMENTS / COMIC IMPACT</span>
-            <h2 id="moments-title">A call changes everything.</h2>
-            <p>One burst for each turn of the match. The number comes from MagicBlock VRF in the live game.</p>
-          </div>
-          <fieldset className="moment-tabs">
-            <legend className="sr-only">Preview match messages</legend>
-            {momentOrder.map(key => (
-              <Button
-                key={key}
-                aria-pressed={activeMoment === key}
-                tone={activeMoment === key ? 'primary' : 'outline'}
-                onClick={() => setActiveMoment(key)}
-              >
-                {momentLabels[key]}
-              </Button>
-            ))}
-          </fieldset>
-        </div>
-        <section className="moment-stage panel" aria-label={`${momentLabels[activeMoment]} message preview`}>
-          <span className="moment-stage__corner"><RoundBadge round={moments[activeMoment].round} /></span>
-          <ImpactBalloon key={activeMoment} moment={activeMoment} />
-          <span className="moment-stage__caption">EXPLOSION BALLOON / 700 MS MOTION</span>
-        </section>
-      </div>
-    </section>
-  );
+function shortWallet(wallet: string): string { return wallet.slice(0, 4) + '…' + wallet.slice(-4); }
+function walletProvider(kind: 'phantom' | 'solflare'): InjectedWallet | undefined {
+  if (kind === 'phantom') return window.phantom?.solana || (window.solana?.isPhantom ? window.solana : undefined);
+  return window.solflare?.isSolflare ? window.solflare : undefined;
 }
 
 export default function App() {
-  return (
-    <AppShell>
-      <section className="hero page-width" id="top" aria-labelledby="hero-title">
-        <div className="hero__copy">
-          <span className="eyebrow">THE TWO-ROUND SOCIAL MARKET GAME</span>
-          <h1 id="hero-title">The market <span>is social.</span></h1>
-          <p>Find your people under pressure. Survive the call. Build the best match. Share the pot.</p>
-          <div className="hero__actions">
-            <a className="button button--primary" href="#lobby">
-              Enter demo lobby
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 14 14 4M6 4h8v8" />
-              </svg>
-            </a>
-            <a className="button button--outline" href="#demo-guide">90-sec walkthrough</a>
-          </div>
-          <div className="hero__facts">
-            <span>5 VIRTUAL PAIRS</span><span>2 ROUNDS</span><span>1 WINNING TEAM</span>
-          </div>
+  const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname));
+  const [wallet, setWallet] = useState<string | null>(null);
+  const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [draftLineup, setDraftLineup] = useState<string[]>([]);
+  const signerRef = useRef<Signer | null>(null);
+
+  const ownPlayer = lobby?.players.find(player => player.wallet === wallet);
+  const lockedLineup = wallet ? lobby?.lineups[wallet] : undefined;
+  const readyCount = lobby?.players.filter(player => player.ready).length ?? 0;
+  const activePairs = useMemo(() => lobby?.pairs.filter(pair => pair.status === 'active') || [], [lobby]);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(routeFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([api<{ wallet: string | null }>('/api/me'), api<LobbySnapshot>('/api/lobby')])
+      .then(([session, snapshot]) => {
+        if (cancelled) return;
+        setWallet(session.wallet);
+        setLobby(snapshot);
+        setPageError('');
+        if (session.wallet) setDraftLineup(readDraft(session.wallet, snapshot));
+      })
+      .catch(error => { if (!cancelled) setPageError(error instanceof Error ? error.message : 'Mingle could not load.'); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!wallet) return;
+    const token = readToken();
+    const events = new EventSource(apiBase + '/api/lobby/events' + (token ? '?token=' + encodeURIComponent(token) : ''));
+    events.addEventListener('snapshot', event => {
+      try {
+        const snapshot = JSON.parse((event as MessageEvent).data) as LobbySnapshot;
+        setLobby(snapshot);
+        setDraftLineup(current => snapshot.lineups[wallet] || current);
+      } catch { setPageError('A live lobby update could not be read. Refresh the page to reconnect.'); }
+    });
+    events.onerror = () => { /* EventSource reconnects automatically. */ };
+    return () => events.close();
+  }, [wallet]);
+
+  function navigate(path: string) {
+    if (window.location.pathname !== path) window.history.pushState({}, '', path);
+    setRoute(routeFromPath(path));
+    setMessage('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function readDraft(address: string, snapshot: LobbySnapshot): string[] {
+    const saved = localStorage.getItem('mingle_draft_' + address);
+    if (saved) {
+      try { const parsed = JSON.parse(saved) as unknown; if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string'); } catch { /* Start with the saved server lineup below. */ }
+    }
+    return snapshot.lineups[address] || [];
+  }
+
+  async function refreshLobby() {
+    const snapshot = await api<LobbySnapshot>('/api/lobby');
+    setLobby(snapshot);
+    return snapshot;
+  }
+
+  async function signIn(address: string, signer: Signer) {
+    if (!signer.signMessage) throw new Error('This wallet does not support message signing. Choose Phantom, Solflare, or another compatible Solana wallet.');
+    setBusy(true);
+    setMessage('Approve the sign-in message in your wallet. It does not move tokens.');
+    try {
+      const challenge = await api<{ message: string }>('/api/challenge?wallet=' + encodeURIComponent(address));
+      const signed = await signer.signMessage(new TextEncoder().encode(challenge.message));
+      const signature = signed instanceof Uint8Array ? signed : signed.signature;
+      const session = await api<{ wallet: string; token: string }>('/api/session', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ wallet: address, signature: bs58.encode(signature) }),
+      });
+      localStorage.setItem(sessionTokenKey, session.token);
+      signerRef.current = signer;
+      setWallet(session.wallet);
+      const snapshot = await refreshLobby();
+      setDraftLineup(readDraft(session.wallet, snapshot));
+      setMessage('Wallet connected. Your session is ready.');
+      setPageError('');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Wallet sign-in failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function connectInjected(kind: 'phantom' | 'solflare') {
+    const provider = walletProvider(kind);
+    const name = kind === 'phantom' ? 'Phantom' : 'Solflare';
+    if (!provider) { setMessage(name + ' was not found in this browser. Use WalletConnect to connect a mobile wallet.'); return; }
+    if (!provider.signMessage) { setMessage(name + ' does not support signing a login message in this browser.'); return; }
+    setBusy(true);
+    try {
+      await provider.connect();
+      const address = provider.publicKey?.toBase58();
+      if (!address) throw new Error(name + ' did not return a wallet address.');
+      await signIn(address, provider);
+    } catch (error) { setMessage(error instanceof Error ? error.message : name + ' connection was declined.'); }
+    finally { setBusy(false); }
+  }
+
+  async function connectWalletConnect() {
+    if (!walletConnectProjectId) {
+      setMessage('WalletConnect needs a Project ID. Set VITE_WALLETCONNECT_PROJECT_ID in the Vercel project environment to enable mobile wallet linking.');
+      return;
+    }
+    setBusy(true);
+    setMessage('Opening WalletConnect. Scan the QR code with your Solana wallet.');
+    let adapter: WalletConnectWalletAdapter | null = null;
+    try {
+      const [{ WalletAdapterNetwork }, { WalletConnectWalletAdapter }] = await Promise.all([
+        import('@solana/wallet-adapter-base'), import('@walletconnect/solana-adapter'),
+      ]);
+      adapter = new WalletConnectWalletAdapter({ network: WalletAdapterNetwork.Mainnet, options: { projectId: walletConnectProjectId } });
+      await adapter.connect();
+      const address = adapter.publicKey?.toBase58();
+      if (!address) throw new Error('WalletConnect did not return a Solana address.');
+      signerRef.current = adapter;
+      await signIn(address, adapter);
+    } catch (error) {
+      try { await adapter?.disconnect(); } catch { /* The user may already have closed the WalletConnect sheet. */ }
+      setMessage(error instanceof Error ? error.message : 'WalletConnect could not connect.');
+    } finally { setBusy(false); }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await api('/api/logout', { method: 'POST' });
+      localStorage.removeItem(sessionTokenKey);
+      try { await signerRef.current?.disconnect?.(); } catch { /* The server session has already been closed. */ }
+      signerRef.current = null;
+      setWallet(null);
+      setMessage('Wallet disconnected.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not disconnect. Please retry.'); }
+    finally { setBusy(false); }
+  }
+
+  async function lobbyAction(action: 'join' | 'ready', ready?: boolean) {
+    if (!lobby) return;
+    setBusy(true);
+    setMessage(action === 'join' ? 'Joining the lobby…' : 'Updating your ready status…');
+    try {
+      const snapshot = await api<LobbySnapshot>('/api/lobby/' + action, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: lobby.version, ...(ready === undefined ? {} : { ready }) }),
+      });
+      setLobby(snapshot);
+      setMessage(action === 'join' ? 'You joined the free lobby.' : ready ? 'You are marked ready.' : 'You are no longer marked ready.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The lobby could not be updated.');
+      refreshLobby().catch(() => undefined);
+    } finally { setBusy(false); }
+  }
+
+  function togglePair(id: string) {
+    if (lockedLineup) return;
+    const pair = lobby?.pairs.find(item => item.id === id);
+    if (!pair || pair.status !== 'active') return;
+    const next = draftLineup.includes(id)
+      ? draftLineup.filter(pairId => pairId !== id)
+      : draftLineup.length < 5 ? [...draftLineup, id] : draftLineup;
+    setDraftLineup(next);
+    if (wallet) localStorage.setItem('mingle_draft_' + wallet, JSON.stringify(next));
+  }
+
+  async function lockLineup() {
+    if (!lobby || !wallet) return;
+    if (draftLineup.length !== 5) { setMessage('Choose exactly five active pairs before locking.'); return; }
+    setBusy(true);
+    setMessage('Locking your virtual portfolio…');
+    try {
+      const snapshot = await api<LobbySnapshot>('/api/lobby/lineup', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: lobby.version, pairIds: draftLineup }),
+      });
+      setLobby(snapshot);
+      setDraftLineup(snapshot.lineups[wallet] || draftLineup);
+      setMessage('Portfolio locked. Pair choices are now fixed for this lobby.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The portfolio could not be locked.');
+      refreshLobby().catch(() => undefined);
+    } finally { setBusy(false); }
+  }
+
+  const activePageLabel = navigation.find(item => item.route === route)?.label || 'Home';
+  return <div className="app-shell">
+    <a className="skip-link" href="#main-content">Skip to content</a>
+    <header className="site-header">
+      <div className="site-header__inner page-width">
+        <a className="brand-link" href="/" aria-label="Mingle home" onClick={event => { event.preventDefault(); navigate('/'); }}><BrandLogo /></a>
+        <nav className="site-nav" aria-label="Main navigation">
+          {navigation.slice(1).map(item => <a key={item.path} href={item.path} aria-current={route === item.route ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(item.path); }}>{item.label}</a>)}
+        </nav>
+        <div className="header-account">
+          {wallet ? <><span className="wallet-chip"><span className="wallet-chip__dot" />{shortWallet(wallet)}</span><Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect</Button></> : <Button className="header-connect" disabled={busy} onClick={() => navigate('/lobby')}>Connect wallet</Button>}
         </div>
-        <ArenaPreview />
-      </section>
+      </div>
+    </header>
 
-      <LobbyPanel />
+    <main id="main-content" className="page-width">
+      {pageError && <div className="global-alert" role="alert"><strong>Could not load Mingle.</strong><span>{pageError}</span><Button tone="secondary" onClick={() => { setPageError(''); refreshLobby().catch(error => setPageError(error instanceof Error ? error.message : 'Refresh failed.')); }}>Retry</Button></div>}
+      {route === 'home' && <HomePage lobby={lobby} readyCount={readyCount} navigate={navigate} />}
+      {route === 'lobby' && <LobbyPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} readyCount={readyCount} busy={busy} message={message} connectInjected={connectInjected} connectWalletConnect={connectWalletConnect} onJoin={() => lobbyAction('join')} onReady={ready => lobbyAction('ready', ready)} navigate={navigate} />}
+      {route === 'portfolio' && <PortfolioPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} lockedLineup={lockedLineup} draftLineup={draftLineup} busy={busy} message={message} togglePair={togglePair} lockLineup={lockLineup} navigate={navigate} />}
+      {route === 'match' && <MatchPage lobby={lobby} navigate={navigate} />}
+      {route === 'results' && <ResultsPage navigate={navigate} />}
+      <span className="sr-only" aria-live="polite">{message}</span>
+      <span className="sr-only">Current page: {activePageLabel}</span>
+    </main>
 
-      <DemoGuide />
+    <footer className="site-footer">
+      <div className="page-width site-footer__inner"><BrandLogo /><p>Play the market together.</p><span>Free entry · Virtual lineups · Solana wallets</span></div>
+    </footer>
+  </div>;
+}
 
-      <FirstRoundPanel />
+function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null; readyCount: number; navigate: (path: string) => void }) {
+  return <>
+    <section className="home-hero">
+      <div className="home-hero__copy">
+        <p className="eyebrow">A SOCIAL MARKET GAME ON SOLANA</p>
+        <h1>Find your people.<br /><em>Read the market.</em></h1>
+        <p className="home-hero__description">Build a virtual lineup of five trading pairs, then meet other players in a two-round team game. Your wallet is for identity; joining is free.</p>
+        <div className="home-hero__actions"><Button onClick={() => navigate('/lobby')}>Enter the lobby <span aria-hidden="true">↗</span></Button><a className="text-link" href="/portfolio" onClick={event => { event.preventDefault(); navigate('/portfolio'); }}>Build a portfolio <span aria-hidden="true">→</span></a></div>
+        <div className="home-hero__facts"><span><b>5</b> virtual pairs</span><span><b>2</b> team rounds</span><span><b>0</b> entry fee</span></div>
+      </div>
+      <Card className="live-card">
+        <div className="live-card__heading"><div><p className="eyebrow">LIVE LOBBY</p><h2>Join the circle</h2></div><StatusPill tone={lobby?.phase === 'portfolio-lock' ? 'warm' : 'good'}>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup' : 'Open'}</StatusPill></div>
+        <div className="live-card__count"><strong>{lobby?.players.length ?? '—'}</strong><span>/ {lobby?.capacity ?? '—'} players</span></div>
+        <div className="live-card__meter" aria-label={(lobby?.players.length ?? 0) + ' players have joined'}><span style={{ width: lobby?.capacity ? Math.min(100, (lobby.players.length / lobby.capacity) * 100) + '%' : '0%' }} /></div>
+        <div className="live-card__details"><span>{readyCount} players ready</span><span>{lobby?.minPlayers ?? '—'} needed to start</span></div>
+        <Button className="live-card__button" onClick={() => navigate('/lobby')}>View live lobby <span aria-hidden="true">→</span></Button>
+        <p className="live-card__fine">Your wallet signs a login message only. No tokens are transferred.</p>
+      </Card>
+    </section>
 
-      <SecondRoundPanel />
+    <section className="home-how" aria-labelledby="how-title">
+      <div className="section-heading"><div><p className="eyebrow">HOW MINGLE WORKS</p><h2 id="how-title">A market game made for groups.</h2></div><p>Each player builds a virtual portfolio. Teams that share more of the same pairs rank higher.</p></div>
+      <div className="steps-grid">
+        <article className="step-card"><span className="step-card__number">01</span><h3>Join the lobby</h3><p>Connect a Solana wallet to sign in. The lobby shows who is waiting and who is ready.</p><a href="/lobby" onClick={event => { event.preventDefault(); navigate('/lobby'); }}>Open lobby <span aria-hidden="true">↗</span></a></article>
+        <article className="step-card"><span className="step-card__number">02</span><h3>Choose five pairs</h3><p>Make a virtual, equal-weight lineup from the available trading pairs. Nothing is purchased.</p><a href="/portfolio" onClick={event => { event.preventDefault(); navigate('/portfolio'); }}>Open portfolio <span aria-hidden="true">↗</span></a></article>
+        <article className="step-card"><span className="step-card__number">03</span><h3>Meet your match</h3><p>Regroup with other players across two rounds. Shared pairs decide which team ranks first.</p><a href="/match" onClick={event => { event.preventDefault(); navigate('/match'); }}>Match status <span aria-hidden="true">↗</span></a></article>
+      </div>
+    </section>
+    <section className="home-note"><span className="home-note__icon" aria-hidden="true">◎</span><div><strong>Free to play. No wallet wagering.</strong><p>Players do not buy or deposit portfolio assets. Mingle uses a wallet signature only to confirm identity.</p></div><a href="/results" onClick={event => { event.preventDefault(); navigate('/results'); }}>View results <span aria-hidden="true">→</span></a></section>
+  </>;
+}
 
-      <ResultsPanel />
+function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connectInjected, connectWalletConnect, onJoin, onReady, navigate }: {
+  lobby: LobbySnapshot | null;
+  wallet: string | null;
+  ownPlayer: LobbySnapshot['players'][number] | undefined;
+  readyCount: number;
+  busy: boolean;
+  message: string;
+  connectInjected: (kind: 'phantom' | 'solflare') => void;
+  connectWalletConnect: () => void;
+  onJoin: () => void;
+  onReady: (ready: boolean) => void;
+  navigate: (path: string) => void;
+}) {
+  const locked = lobby?.phase === 'portfolio-lock';
+  return <>
+    <PageIntro eyebrow="LOBBY / FREE ENTRY" title="Join the circle." description="Connect with a Solana wallet, join the roster, then mark yourself ready. Joining is free; no tokens move.">
+      <StatusPill tone={locked ? 'warm' : 'good'}>{locked ? 'Portfolio setup' : 'Open lobby'}</StatusPill>
+    </PageIntro>
+    <div className="lobby-grid">
+      <Card className="account-card">
+        <p className="eyebrow">YOUR PLACE</p>
+        {wallet ? <>
+          <div className="account-card__identity"><span className="account-card__avatar"><PlayerAvatar wallet={wallet} current /></span><div><strong>{shortWallet(wallet)}</strong><small>Connected wallet</small></div></div>
+          <p className="account-card__copy">Your wallet confirms your identity. Signing in never moves tokens or purchases portfolio assets.</p>
+          {!ownPlayer && <Button disabled={busy || !lobby || locked || lobby.players.length >= lobby.capacity} onClick={onJoin}>{locked ? 'Lobby is locked' : 'Join lobby for free'}</Button>}
+          {ownPlayer && <div className="ready-control"><span className="ready-control__label">Your status</span><StatusPill tone={ownPlayer.ready ? 'good' : 'neutral'}>{ownPlayer.ready ? 'Ready' : 'Waiting'}</StatusPill><Button tone="secondary" disabled={busy || locked} onClick={() => onReady(!ownPlayer.ready)}>{ownPlayer.ready ? 'Cancel ready' : 'I’m ready'}</Button></div>}
+          {ownPlayer && locked && <Button onClick={() => navigate('/portfolio')}>Choose your five pairs <span aria-hidden="true">→</span></Button>}
+        </> : <>
+          <h2>Connect your wallet.</h2><p className="account-card__copy">Sign a message to verify ownership. Mingle never asks for a transaction to join.</p>
+          <div className="wallet-options"><Button disabled={busy} onClick={() => connectInjected('phantom')}>Phantom</Button><Button tone="secondary" disabled={busy} onClick={() => connectInjected('solflare')}>Solflare</Button><Button tone="secondary" disabled={busy} onClick={connectWalletConnect}>WalletConnect <span aria-hidden="true">↗</span></Button></div>
+          {!walletConnectProjectId && <p className="wallet-config-note">WalletConnect is ready in the app, but needs a WalletConnect Project ID in the Vercel environment to open the mobile wallet QR link.</p>}
+        </>}
+        {message && <p className="inline-feedback" role="status">{message}</p>}
+      </Card>
+      <Card className="roster-card">
+        <div className="roster-card__top"><div><p className="eyebrow">LIVE ROSTER</p><h2>Players in the lobby</h2></div><span className="roster-count">{lobby?.players.length ?? '—'}<small> / {lobby?.capacity ?? '—'}</small></span></div>
+        <div className="roster-summary"><span>{readyCount} ready</span><span>{lobby?.minPlayers ?? '—'} players needed</span></div>
+        <div className="roster-progress"><span style={{ width: lobby?.capacity ? Math.min(100, (lobby.players.length / lobby.capacity) * 100) + '%' : '0%' }} /></div>
+        <ol className="roster-list">
+          {!lobby && <li className="roster-empty">Loading the live roster…</li>}
+          {lobby?.players.map((player, index) => <li key={player.wallet}><span className="roster-list__index">{String(index + 1).padStart(2, '0')}</span><PlayerAvatar wallet={player.wallet} current={player.wallet === wallet} /><strong>{player.wallet === wallet ? 'You' : shortWallet(player.wallet)}</strong><StatusPill tone={player.ready ? 'good' : 'neutral'}>{player.ready ? 'Ready' : 'Waiting'}</StatusPill></li>)}
+          {lobby && lobby.players.length === 0 && <li className="roster-empty">No players yet. You can be first.</li>}
+        </ol>
+      </Card>
+    </div>
+    <div className="page-footnote"><span>Lobby status updates live.</span><span>{lobby?.phase === 'portfolio-lock' ? 'The lobby is setting up portfolios.' : 'Once the lobby is ready, pair selection opens.'}</span></div>
+  </>;
+}
 
-      <ArchitectureDiagram />
+function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, busy, message, togglePair, lockLineup, navigate }: {
+  lobby: LobbySnapshot | null;
+  wallet: string | null;
+  ownPlayer: LobbySnapshot['players'][number] | undefined;
+  lockedLineup: string[] | undefined;
+  draftLineup: string[];
+  busy: boolean;
+  message: string;
+  togglePair: (id: string) => void;
+  lockLineup: () => void;
+  navigate: (path: string) => void;
+}) {
+  const canLock = lobby?.phase === 'portfolio-lock' && Boolean(ownPlayer) && !lockedLineup;
+  return <>
+    <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="Build your lineup." description="Choose five active trading pairs. Every pair has equal value, and your selection is saved with your wallet for this lobby.">
+      <span className="selection-counter">{lockedLineup?.length ?? draftLineup.length}<small> / 5 selected</small></span>
+    </PageIntro>
+    {!wallet ? <Card><EmptyState title="Connect to build your portfolio" description="Your lineup is saved to your wallet’s lobby entry. Join the lobby before locking it." action={<Button onClick={() => navigate('/lobby')}>Go to lobby <span aria-hidden="true">→</span></Button>} /></Card> : !ownPlayer ? <Card><EmptyState title="Join before choosing pairs" description="Pair selection belongs to the live lobby. Join there first, then return here to build your lineup." action={<Button onClick={() => navigate('/lobby')}>Join the lobby <span aria-hidden="true">→</span></Button>} /></Card> : <>
+      <div className="portfolio-workspace">
+        <Card className="pair-library"><div className="card-heading"><div><p className="eyebrow">AVAILABLE PAIRS</p><h2>Choose your five</h2></div>{lockedLineup ? <StatusPill tone="warm">Locked</StatusPill> : <span className="selection-counter">{draftLineup.length}<small> / 5</small></span>}</div>
+          <p className="pair-library__description">Your lineup is virtual. Pair order does not matter, and Mingle does not execute trades.</p>
+          <div className="pair-grid">{lobby?.pairs.map(pair => {
+            const selected = (lockedLineup || draftLineup).includes(pair.id);
+            const unavailable = pair.status !== 'active';
+            return <button key={pair.id} type="button" className={'pair-option' + (selected ? ' pair-option--selected' : '') + (unavailable ? ' pair-option--unavailable' : '')} aria-pressed={selected} disabled={Boolean(lockedLineup) || busy || unavailable || (!selected && draftLineup.length >= 5)} onClick={() => togglePair(pair.id)}>
+              <span className="pair-option__symbol" aria-hidden="true">{pair.base.slice(0, 1)}</span><span className="pair-option__name">{pair.displayName}</span><span className="pair-option__state">{unavailable ? 'Unavailable' : selected ? 'Selected' : 'Add'}</span>
+            </button>;
+          })}</div>
+          <div className="portfolio-actions"><span>{lockedLineup ? 'This lineup is fixed for the current lobby.' : lobby?.phase === 'portfolio-lock' ? 'You can lock your lineup now.' : 'Pair choices can be prepared now and locked when the lobby opens portfolio setup.'}</span><Button disabled={!canLock || busy || draftLineup.length !== 5} onClick={lockLineup}>{lockedLineup ? 'Portfolio locked' : canLock ? 'Lock portfolio' : 'Waiting for lobby setup'}</Button></div>
+          {message && <p className="inline-feedback" role="status">{message}</p>}
+        </Card>
+        <aside className="lineup-card card"><p className="eyebrow">YOUR LINEUP</p><h2>{lockedLineup ? 'Portfolio locked' : 'Five choices'}</h2><p className="lineup-card__copy">Shared pairs are compared between teammates. Every shared pair counts equally.</p>
+          <ol className="lineup-list">{(lockedLineup || draftLineup).map((id, index) => <li key={id}><span>{String(index + 1).padStart(2, '0')}</span><strong>{lobby?.pairs.find(pair => pair.id === id)?.displayName || id}</strong><span aria-hidden="true">{lockedLineup ? '✓' : '×'}</span></li>)}{Array.from({ length: Math.max(0, 5 - (lockedLineup?.length ?? draftLineup.length)) }, (_, index) => <li key={'empty-' + index} className="lineup-list__empty"><span>{String((lockedLineup?.length ?? draftLineup.length) + index + 1).padStart(2, '0')}</span><strong>Choose a pair</strong><span aria-hidden="true">+</span></li>)}</ol>
+          <div className="lineup-total"><span>Selected</span><strong>{lockedLineup?.length ?? draftLineup.length} / 5</strong></div>
+        </aside>
+      </div>
+    </>}
+  </>;
+}
 
-      <section className="how-section section-pad" id="how-it-works" aria-labelledby="how-title">
-        <div className="page-width">
-          <div className="section-heading section-heading--stacked">
-            <span className="eyebrow">HOW A MATCH WORKS</span>
-            <h2 id="how-title">Two rounds. No fixed teams.</h2>
-          </div>
-          <div className="how-grid">
-            <article className="how-card"><span className="how-card__number">01</span><RoundBadge round={1} /><h3>Survive the call.</h3><p>A number drops. Form any complete group before the timer runs out.</p></article>
-            <article className="how-card"><span className="how-card__number">02</span><RoundBadge round={2} /><h3>Find your match.</h3><p>Regroup with new players. The team with the strongest pair overlap wins.</p></article>
-            <article className="how-card"><span className="how-card__number">03</span><span className="how-card__label">THE PAYOUT</span><h3>Share the pot.</h3><p>Winning teammates split the prize by their individual virtual lineup performance.</p></article>
-          </div>
-        </div>
-      </section>
+function MatchPage({ lobby, navigate }: { lobby: LobbySnapshot | null; navigate: (path: string) => void }) {
+  const lockedCount = lobby ? Object.keys(lobby.lineups).length : 0;
+  return <>
+    <PageIntro eyebrow="MATCH / LIVE STATUS" title="Your next round." description="See the state of the current lobby before a match begins. Round calls and team joins appear here when the game opens." />
+    <Card className="match-status-card"><div className="match-status-card__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><circle cx="22" cy="25" r="7" /><circle cx="42" cy="25" r="7" /><circle cx="32" cy="41" r="7" /></svg></div><div><p className="eyebrow">CURRENT LOBBY</p><h2>{lobby?.phase === 'portfolio-lock' ? 'Portfolio setup is open.' : 'The lobby is still forming.'}</h2><p>{lobby ? lockedCount + ' of ' + lobby.players.length + ' joined players have locked a lineup.' : 'Loading current lobby state…'} The live grouping rounds have not opened for this lobby yet.</p><div className="match-status-card__actions"><Button onClick={() => navigate('/lobby')}>View lobby <span aria-hidden="true">→</span></Button><Button tone="secondary" onClick={() => navigate('/portfolio')}>Open portfolio</Button></div></div></Card>
+    <div className="match-rules"><div><span>ROUND 1</span><strong>Find a group</strong><p>Players form a group of the called size before the countdown ends.</p></div><div><span>ROUND 2</span><strong>Find a new group</strong><p>Survivors regroup. The top team is ranked by shared virtual pairs.</p></div><div><span>WINNER</span><strong>Equal pair scoring</strong><p>Every shared pair has the same value in the overlap score.</p></div></div>
+  </>;
+}
 
-      <LineupPreview />
-      <MomentsPreview />
-    </AppShell>
-  );
+function ResultsPage({ navigate }: { navigate: (path: string) => void }) {
+  return <>
+    <PageIntro eyebrow="RESULTS / YOUR RECORD" title="Match history." description="Completed match outcomes belong here, including the winning team and its shared-pair score." />
+    <Card><EmptyState title="No completed matches to show" description="Mingle has no completed match result available for this account yet. Join the live lobby to start preparing your lineup." action={<Button onClick={() => navigate('/lobby')}>Open the lobby <span aria-hidden="true">→</span></Button>} /></Card>
+  </>;
 }

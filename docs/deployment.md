@@ -1,27 +1,26 @@
-# Deployment checklist
+# Deployment
 
-Gettat!!! is configured for a single Railway service (or any Node host) that builds the Vite client and starts the API with `npm start`. `railway.json` defines the build command, start command, and `/api/health` health check.
+The frontend is deployed through Vercel. The wallet-authenticated API and lobby tables are hosted in Supabase.
 
-Required runtime variables:
+## Frontend variables
 
 ```text
-SOLANA_RPC_URL=https://api.devnet.solana.com
-TEST_USDC_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
-GETTAT_ESCROW_WALLET=<devnet escrow public key>
-GETTAT_STAKE_USDC=1
-LOBBY_DATA_PATH=data/lobby.json
-PRICE_SOURCE_URL=https://api.coingecko.com/api/v3/simple/price
-VITE_APP_STAGE=devnet-demo
+VITE_API_BASE_URL=https://<project-ref>.supabase.co/functions/v1/gettat-api
+VITE_WALLETCONNECT_PROJECT_ID=<public WalletConnect Cloud project ID>
 ```
 
-The MagicBlock and escrow program IDs are listed in `.env.example` and the proof screen. They are configuration references, not a claim that this MVP has production settlement wiring. The deployed service must use a persistent volume for `data/`; otherwise the single-lobby state resets on restart.
+The WalletConnect Project ID is public application configuration. Never put the Supabase service role key in a `VITE_` variable; it belongs only in Edge Function secrets.
 
-Before publishing a link:
+## API
 
-- Run `npm run typecheck`, `npm test`, `npm run test:e2e`, `npm run lint`, and `npm run build`.
-- Open `/api/health` and verify the UI loads from the same origin.
-- Fund the escrow wallet with devnet SOL and the configured test USDC.
-- Test Phantom/Solflare sign-in, exact stake deposit, SSE roster update, and lineup lock.
-- Capture a real VRF callback and settlement transaction before adding explorer links to the submission.
-- Label the result as devnet test tokens; do not market it as real-money payout.
+The current Edge Function URL is:
 
+```text
+https://<project-ref>.supabase.co/functions/v1/gettat-api
+```
+
+The function uses custom wallet-signature authentication and the Supabase service role for database access. The currently deployed schema serves the free lobby and portfolio lock.
+
+## Current limits
+
+The hosted match coordinator, MagicBlock VRF callback program, live Ephemeral Rollup grouping, and results persistence are not deployed. Keep the Match and Results pages in their empty/live-status states until those services are connected. The app does not accept player wagers or execute asset purchases.

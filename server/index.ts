@@ -43,4 +43,4 @@ const server = createAppServer({
 });
 
 const port = Number(process.env.GETTAT_API_PORT || process.env.PORT || 3000);
-server.listen(port, '0.0.0.0', () => console.log(`Gettat!!! API listening on ${port}`));
+server.listen(port, '0.0.0.0', () => console.log(`Mingle API listening on ${port}`));

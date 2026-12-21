@@ -119,13 +119,12 @@ export class LobbyStore {
     return run;
   }
 
-  join(wallet: string, expectedVersion: number, depositSignature: string, nowMs = Date.now()): Promise<LobbySnapshot> {
+  join(wallet: string, expectedVersion: number, depositSignature = `free-${wallet}-${Date.now()}`, nowMs = Date.now()): Promise<LobbySnapshot> {
     return this.update(expectedVersion, state => {
       if (state.phase !== 'open') throw new LobbyError('LOBBY_LOCKED', 'Portfolio lock has started');
       if (state.eliminatedWallets.includes(wallet)) throw new LobbyError('ELIMINATED', 'Eliminated wallets cannot rejoin');
       if (state.players.some(player => player.wallet === wallet)) throw new LobbyError('ALREADY_JOINED', 'Wallet is already in the lobby');
       if (state.players.length >= this.capacity) throw new LobbyError('LOBBY_FULL', 'The lobby is full');
-      if (!depositSignature) throw new LobbyError('STAKE_REQUIRED', 'A confirmed USDC deposit is required to join');
       if (state.usedDepositSignatures.includes(depositSignature)) throw new LobbyError('STAKE_REPLAY', 'That deposit has already joined a lobby');
       return {
         ...state,
