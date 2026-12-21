@@ -86,6 +86,7 @@ function walletProvider(kind: 'phantom' | 'solflare'): InjectedWallet | undefine
 export default function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname));
   const [wallet, setWallet] = useState<string | null>(null);
+  const [points, setPoints] = useState<number | null>(null);
   const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -106,10 +107,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api<{ wallet: string | null }>('/api/me'), api<LobbySnapshot>('/api/lobby')])
+    Promise.all([api<{ wallet: string | null; points: number | null }>('/api/me'), api<LobbySnapshot>('/api/lobby')])
       .then(([session, snapshot]) => {
         if (cancelled) return;
         setWallet(session.wallet);
+        setPoints(session.points);
         setLobby(snapshot);
         setPageError('');
         if (session.wallet) setDraftLineup(readDraft(session.wallet, snapshot));
@@ -162,13 +164,14 @@ export default function App() {
       const challenge = await api<{ message: string }>('/api/challenge?wallet=' + encodeURIComponent(address));
       const signed = await signer.signMessage(new TextEncoder().encode(challenge.message));
       const signature = signed instanceof Uint8Array ? signed : signed.signature;
-      const session = await api<{ wallet: string; token: string }>('/api/session', {
+      const session = await api<{ wallet: string; token: string; points: number }>('/api/session', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ wallet: address, signature: bs58.encode(signature) }),
       });
       localStorage.setItem(sessionTokenKey, session.token);
       signerRef.current = signer;
       setWallet(session.wallet);
+      setPoints(session.points);
       const snapshot = await refreshLobby();
       setDraftLineup(readDraft(session.wallet, snapshot));
       setMessage('Wallet connected. Your session is ready.');
@@ -224,6 +227,7 @@ export default function App() {
       try { await signerRef.current?.disconnect?.(); } catch { /* The server session has already been closed. */ }
       signerRef.current = null;
       setWallet(null);
+      setPoints(null);
       setMessage('Wallet disconnected.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not disconnect. Please retry.'); }
     finally { setBusy(false); }
@@ -286,7 +290,7 @@ export default function App() {
           {navigation.slice(1).map(item => <a key={item.path} href={item.path} aria-current={route === item.route ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(item.path); }}>{item.label}</a>)}
         </nav>
         <div className="header-account">
-          {wallet ? <><span className="wallet-chip"><span className="wallet-chip__dot" />{shortWallet(wallet)}</span><Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect</Button></> : <Button className="header-connect" disabled={busy} onClick={() => navigate('/lobby')}>Connect wallet</Button>}
+          {wallet ? <><span className="wallet-chip"><span className="wallet-chip__dot" />{shortWallet(wallet)}</span><span className="points-chip">{points ?? '—'} Points</span><Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect</Button></> : <Button className="header-connect" disabled={busy} onClick={() => navigate('/lobby')}>Connect wallet</Button>}
         </div>
       </div>
     </header>
@@ -343,7 +347,7 @@ function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null
         <article className="step-card"><span className="step-card__number">03</span><h3>Meet your match</h3><p>Regroup with other players across two rounds. Shared pairs decide which team ranks first.</p><a href="/match" onClick={event => { event.preventDefault(); navigate('/match'); }}>Match status <span aria-hidden="true">↗</span></a></article>
       </div>
     </section>
-    <section className="home-note"><span className="home-note__icon" aria-hidden="true">◎</span><div><strong>Free to play. No wallet wagering.</strong><p>Players do not buy or deposit portfolio assets. Mingle uses a wallet signature only to confirm identity.</p></div><a href="/results" onClick={event => { event.preventDefault(); navigate('/results'); }}>View results <span aria-hidden="true">→</span></a></section>
+    <section className="home-note"><span className="home-note__icon" aria-hidden="true">◎</span><div><strong>1,000 Mingle Points when you connect.</strong><p>Each game costs 100 Points once play opens. Points are virtual: you do not deposit tokens or buy portfolio assets.</p></div><a href="/results" onClick={event => { event.preventDefault(); navigate('/results'); }}>View results <span aria-hidden="true">→</span></a></section>
   </>;
 }
 

@@ -1,10 +1,10 @@
 # Mingle
 
-Mingle is a free-entry social market game on Solana. Players choose five virtual trading pairs and form teams in two rounds. A team's score is based on the trading pairs its members share; every shared pair has equal value. Players do not buy the selected assets or wager funds.
+Mingle is a social market game on Solana. Players choose five virtual trading pairs and form teams in two rounds. A team's score is based on the trading pairs its members share; every shared pair has equal value. Each wallet receives 1,000 virtual Mingle Points, and each game costs 100 Points. Players do not buy the selected assets or wager tokens.
 
 ## Product status
 
-The current app has working multi-page wallet sign-in, a Supabase-backed live lobby, ready status, and virtual portfolio selection and locking. The **live match coordinator, MagicBlock VRF call flow, and persisted match results are not connected yet**. The Match and Results pages report their current state without substituting sample players, simulated rounds, or invented proof records.
+The current app has working multi-page wallet sign-in, a Supabase-backed live lobby, a one-time 1,000 Point grant per wallet, ready status, and virtual portfolio selection and locking. The **100 Point game stake, live match coordinator, MagicBlock VRF call flow, and persisted match results are not connected yet**. The Match and Results pages report their current state without substituting sample players, simulated rounds, or invented proof records.
 
 Wallet sign-in supports Phantom and Solflare browser extensions. WalletConnect is wired into the app, and requires a public WalletConnect Cloud Project ID to open mobile wallet sessions.
 

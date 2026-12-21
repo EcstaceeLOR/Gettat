@@ -65,6 +65,7 @@ a { color: inherit; }
 .header-account { display: flex; align-items: center; gap: 7px; }
 .wallet-chip { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 50px; color: var(--ink); background: var(--surface); font-size: 12px; font-weight: 700; }
 .wallet-chip__dot, .status-pill__dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px rgb(73 228 255 / 60%); }
+.points-chip { display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; border: 1px solid rgb(255 208 120 / 32%); border-radius: 50px; color: var(--gold); background: rgb(255 208 120 / 8%); font-size: 12px; font-weight: 750; white-space: nowrap; }
 
 .button { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 11px; padding: 11px 17px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font-family: Bricolage, Inter, sans-serif; font-size: 13px; font-weight: 750; letter-spacing: .035em; line-height: 1.15; text-align: center; text-decoration: none; transition: transform .22s cubic-bezier(.2, .8, .2, 1), background .22s ease, border-color .22s ease, box-shadow .22s ease, color .22s ease; }
 .button:hover:not(:disabled) { transform: translateY(-2px); }

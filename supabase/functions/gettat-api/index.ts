@@ -3,6 +3,7 @@ import bs58 from 'npm:bs58';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const STARTING_POINTS = 1000;
 const PAIRS = [
   ['sol-usdc', 'SOL / USDC', 'SOL', 'USDC', 'active'], ['sol-usdt', 'SOL / USDT', 'SOL', 'USDT', 'active'],
   ['btc-usdc', 'BTC / USDC', 'BTC', 'USDC', 'active'], ['eth-usdc', 'ETH / USDC', 'ETH', 'USDC', 'active'],
@@ -68,6 +69,15 @@ async function requireWallet(request: Request): Promise<string> {
   if (!session || Number(session.expires_at) < Date.now()) throw new HttpError('UNAUTHORIZED', 401, 'Session expired');
   return String(session.wallet);
 }
+async function pointsFor(wallet: string): Promise<number> {
+  let rows = await db(`wallet_points?wallet=eq.${encodeURIComponent(wallet)}&select=balance`) as Row[];
+  if (!rows.length) {
+    await db('wallet_points?on_conflict=wallet', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ wallet, balance: STARTING_POINTS }) });
+    rows = await db(`wallet_points?wallet=eq.${encodeURIComponent(wallet)}&select=balance`) as Row[];
+  }
+  if (!rows.length) throw new Error('Points account could not be created');
+  return Number(rows[0]?.balance);
+}
 function catalog() { return PAIRS.map(([id, displayName, base, quote, status]) => ({ id, displayName, base, quote, status, ...(status === 'unavailable' ? { unavailableReason: 'Pair is delisted from the eligible catalog' } : {}) })); }
 async function snapshot() {
   const [stateRows, players, lineups] = await Promise.all([
@@ -112,10 +122,12 @@ async function handle(request: Request): Promise<Response> {
     if (!challenge || Number(challenge.expires_at) < Date.now()) throw new HttpError('CHALLENGE_EXPIRED', 409, 'Request a new sign-in message');
     let valid = false; try { valid = nacl.sign.detached.verify(new TextEncoder().encode(String(challenge.message)), bs58.decode(signature), bs58.decode(wallet)); } catch { valid = false; }
     if (!valid) throw new HttpError('INVALID_SIGNATURE', 401, 'Wallet signature could not be verified');
+    await pointsFor(wallet);
     const token = randomHex(32); await db('wallet_sessions', { method: 'POST', body: JSON.stringify({ token_hash: await hash(token), wallet, expires_at: Date.now() + 24 * 60 * 60_000 }) });
-    return json({ wallet, token });
+    return json({ wallet, token, points: await pointsFor(wallet) });
   }
-  if (path === '/api/me' && request.method === 'GET') { try { return json({ wallet: await requireWallet(request) }); } catch (error) { if (error instanceof HttpError && error.code === 'UNAUTHORIZED') return json({ wallet: null }); throw error; } }
+  if (path === '/api/me' && request.method === 'GET') { try { const wallet = await requireWallet(request); return json({ wallet, points: await pointsFor(wallet) }); } catch (error) { if (error instanceof HttpError && error.code === 'UNAUTHORIZED') return json({ wallet: null, points: null }); throw error; } }
+  if (path === '/api/points' && request.method === 'GET') { const wallet = await requireWallet(request); return json({ wallet, points: await pointsFor(wallet) }); }
   if (path === '/api/logout' && request.method === 'POST') { const token = tokenFrom(request); if (token) await db(`wallet_sessions?token_hash=eq.${encodeURIComponent(await hash(token))}`, { method: 'DELETE' }); return json({ wallet: null }); }
   if (path === '/api/lobby' && request.method === 'GET') return json(await snapshot());
   if (path === '/api/pairs' && request.method === 'GET') return json(catalog());
