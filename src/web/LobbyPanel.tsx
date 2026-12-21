@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import bs58 from 'bs58';
 import { Connection, PublicKey, Transaction } from '@solana/web3.js';
 import { createAssociatedTokenAccountInstruction, createTransferCheckedInstruction, getAssociatedTokenAddress } from '@solana/spl-token';
+import { catalogSnapshot } from '../game/pairs.js';
 import { Button, PlayerToken } from './components.js';
 
 type InjectedWallet = {
@@ -38,6 +39,26 @@ type LobbySnapshot = {
 type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
 type Balance = { sol: string; testUsdc: string; network: 'devnet' };
 
+const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_APP_STAGE === 'vercel-demo';
+const demoLobby: LobbySnapshot = {
+  version: 0,
+  phase: 'portfolio-lock',
+  players: [
+    { wallet: 'DemoPlayer111111111111111111111111111111111', ready: true, joinedAtMs: 1_700_000_000_000 },
+    { wallet: 'DemoPlayer222222222222222222222222222222222', ready: true, joinedAtMs: 1_700_000_001_000 },
+    { wallet: 'DemoPlayer333333333333333333333333333333333', ready: true, joinedAtMs: 1_700_000_002_000 },
+    { wallet: 'DemoPlayer444444444444444444444444444444444', ready: true, joinedAtMs: 1_700_000_003_000 },
+    { wallet: 'DemoPlayer555555555555555555555555555555555', ready: true, joinedAtMs: 1_700_000_004_000 },
+    { wallet: 'DemoPlayer666666666666666666666666666666666', ready: true, joinedAtMs: 1_700_000_005_000 },
+  ],
+  eliminatedWallets: [],
+  capacity: 11,
+  minPlayers: 6,
+  stake: { mode: 'unconfigured', amount: '1', token: 'test USDC', mint: 'devnet-demo', escrowWallet: 'devnet-demo', decimals: 6, network: 'devnet', rpcUrl: 'https://api.devnet.solana.com' },
+  pairs: catalogSnapshot(),
+  lineups: {},
+};
+
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin', ...options });
   const data = await response.json();
@@ -68,6 +89,12 @@ export function LobbyPanel() {
   const [draftLineup, setDraftLineup] = useState<string[]>([]);
 
   useEffect(() => {
+    if (isDemoMode) {
+      setLobby(demoLobby);
+      setBalanceStatus('ready');
+      setMessage('Seeded preview lobby ready. Wallet and token actions are disabled in demo mode.');
+      return undefined;
+    }
     let cancelled = false;
     Promise.all([api<{ wallet: string | null }>('/api/me'), api<LobbySnapshot>('/api/lobby')])
       .then(([session, snapshot]) => { if (!cancelled) {
@@ -204,6 +231,8 @@ export function LobbyPanel() {
                 {ownPlayer && locked && <span className="lobby-card__locked">Lobby locked · portfolio selection is next</span>}
                 <Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect wallet</Button>
               </>
+            ) : isDemoMode ? (
+              <div className="demo-mode-callout" role="note"><strong>SEEDED DEMO MODE</strong><span>This preview is read-only. Follow the round panels below without connecting a wallet or moving tokens.</span></div>
             ) : (
               <>
                 <h3>Connect to join.</h3>

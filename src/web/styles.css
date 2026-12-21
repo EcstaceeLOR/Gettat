@@ -248,6 +248,9 @@ section[id] { scroll-margin-top: 110px; }
 .lobby-card__feedback { min-height: 18px; margin: auto 0 0; padding-top: 22px; color: var(--ink); font-size: 13px; line-height: 1.4; }
 .lobby-card .button--quiet { padding-left: 0; }
 .lobby-card__locked { display: inline-flex; padding: 12px 14px; border: 1px solid var(--ink); border-radius: 10px; background: var(--lime); font-weight: 700; }
+.demo-mode-callout { display: grid; gap: 9px; margin-top: 35px; padding: 15px; border: 1px solid var(--ink); border-radius: 12px; background: var(--lime); }
+.demo-mode-callout strong { color: var(--blue); font: 800 11px 'Courier New', monospace; }
+.demo-mode-callout span { color: var(--muted); font-size: 13px; line-height: 1.45; }
 .wallet-options { display: flex; flex-wrap: wrap; gap: 10px; }
 .lobby-balances { display: flex; flex-wrap: wrap; gap: 10px; }
 .lobby-balances span { display: inline-flex; align-items: center; gap: 14px; padding: 10px 13px; border: 1px solid var(--ink); border-radius: 10px; background: var(--white); font: 700 11px 'Courier New', monospace; }
