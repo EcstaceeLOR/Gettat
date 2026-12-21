@@ -3,8 +3,6 @@ import bs58 from 'npm:bs58';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const DEFAULT_RPC = 'https://api.devnet.solana.com';
-const DEFAULT_MINT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
 const PAIRS = [
   ['sol-usdc', 'SOL / USDC', 'SOL', 'USDC', 'active'], ['sol-usdt', 'SOL / USDT', 'SOL', 'USDT', 'active'],
   ['btc-usdc', 'BTC / USDC', 'BTC', 'USDC', 'active'], ['eth-usdc', 'ETH / USDC', 'ETH', 'USDC', 'active'],
@@ -70,10 +68,6 @@ async function requireWallet(request: Request): Promise<string> {
   if (!session || Number(session.expires_at) < Date.now()) throw new HttpError('UNAUTHORIZED', 401, 'Session expired');
   return String(session.wallet);
 }
-function stakeConfig() {
-  const escrowWallet = Deno.env.get('GETTAT_ESCROW_WALLET') || '11111111111111111111111111111111';
-  return { mode: Deno.env.get('GETTAT_ESCROW_WALLET') ? 'devnet' : 'unconfigured', amount: Deno.env.get('GETTAT_STAKE_USDC') || '1', token: 'test USDC', mint: Deno.env.get('TEST_USDC_MINT') || DEFAULT_MINT, escrowWallet, decimals: 6, network: 'devnet', rpcUrl: Deno.env.get('SOLANA_RPC_URL') || DEFAULT_RPC };
-}
 function catalog() { return PAIRS.map(([id, displayName, base, quote, status]) => ({ id, displayName, base, quote, status, ...(status === 'unavailable' ? { unavailableReason: 'Pair is delisted from the eligible catalog' } : {}) })); }
 async function snapshot() {
   const [stateRows, players, lineups] = await Promise.all([
@@ -87,7 +81,7 @@ async function snapshot() {
   return {
     version: Number(state.version), phase: state.phase, players: players.map(player => ({ wallet: String(player.wallet), ready: player.ready === true, joinedAtMs: Number(player.joined_at_ms) })),
     eliminatedWallets: Array.isArray(state.eliminated_wallets) ? state.eliminated_wallets : [], capacity: Number(state.capacity), minPlayers: Number(state.min_players),
-    stake: stakeConfig(), pairs: catalog(), lineups: lineupMap, startPriceSnapshot: state.start_price_snapshot || null, endPriceSnapshot: state.end_price_snapshot || null,
+    entry: 'free', pairs: catalog(), lineups: lineupMap, startPriceSnapshot: state.start_price_snapshot || null, endPriceSnapshot: state.end_price_snapshot || null,
   };
 }
 async function readVersion(expected: unknown): Promise<Row> {
@@ -99,29 +93,6 @@ async function readVersion(expected: unknown): Promise<Row> {
 async function bumpVersion(version: number, patch: Row = {}): Promise<void> {
   const rows = await db(`lobby_state?id=eq.true&version=eq.${version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, version: version + 1, updated_at: new Date().toISOString() }) }) as Row[];
   if (!rows.length) throw new HttpError('STALE_VERSION', 409, 'Lobby changed; refresh and try again');
-}
-async function rpc(method: string, params: Row): Promise<Row> {
-  const response = await fetch(Deno.env.get('SOLANA_RPC_URL') || DEFAULT_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-  const result = await response.json(); if (result.error) throw new Error(result.error.message || 'RPC error'); return result.result as Row;
-}
-function baseUnits(amount: string, decimals: number): bigint { const [whole = '', fraction = ''] = amount.split('.'); return BigInt(whole) * 10n ** BigInt(decimals) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0'); }
-async function verifyDeposit(wallet: string, signature: string): Promise<void> {
-  const config = stakeConfig(); if (config.mode !== 'devnet') throw new HttpError('STAKE_UNAVAILABLE', 503, 'The devnet escrow wallet is not configured');
-  let transaction: Row; try { transaction = await rpc('getParsedTransaction', [signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]) as Row; } catch { throw new HttpError('STAKE_UNAVAILABLE', 503, 'Could not verify the devnet deposit right now'); }
-  if (!transaction || transaction.meta?.err) throw new HttpError('STAKE_NOT_CONFIRMED', 409, 'Confirm the USDC deposit and try again');
-  const keys = transaction.transaction?.message?.accountKeys || [];
-  const signers = keys.filter((account: Row) => account.signer).map((account: Row) => account.pubkey); if (!signers.includes(wallet)) throw new HttpError('STAKE_OWNER_MISMATCH', 409, 'The deposit was not signed by this wallet');
-  const balances = (value: unknown): Row[] => Array.isArray(value) ? value as Row[] : [];
-  const amount = (entries: Row[], owner: string) => entries.filter(entry => entry.mint === config.mint && entry.owner === owner).reduce((total, entry) => total + BigInt(String((entry.uiTokenAmount as Row)?.amount || '0')), 0n);
-  const pre = balances(transaction.meta?.preTokenBalances), post = balances(transaction.meta?.postTokenBalances);
-  const received = amount(post, config.escrowWallet) - amount(pre, config.escrowWallet); const sent = amount(pre, wallet) - amount(post, wallet); const expected = baseUnits(config.amount, config.decimals);
-  if (received !== expected || sent < expected) throw new HttpError('STAKE_AMOUNT_MISMATCH', 409, `Deposit must be exactly ${config.amount} ${config.token}`);
-}
-async function balance(wallet: string) {
-  const config = stakeConfig(); const sol = await rpc('getBalance', [wallet, { commitment: 'confirmed' }]);
-  const tokens = await rpc('getTokenAccountsByOwner', [wallet, { mint: config.mint }, { encoding: 'jsonParsed', commitment: 'confirmed' }]);
-  const raw = ((tokens.value || []) as Row[]).reduce((total, account) => total + BigInt(String((((account.account as Row)?.data as Row)?.parsed as Row)?.info ? ((((((account.account as Row).data as Row).parsed as Row).info as Row).tokenAmount as Row).amount) : '0')), 0n);
-  return { network: 'devnet', sol: (Number((sol.value as number) || 0) / 1_000_000_000).toFixed(4), testUsdc: (Number(raw) / 10 ** config.decimals).toFixed(2) };
 }
 
 async function handle(request: Request): Promise<Response> {
@@ -148,17 +119,16 @@ async function handle(request: Request): Promise<Response> {
   if (path === '/api/logout' && request.method === 'POST') { const token = tokenFrom(request); if (token) await db(`wallet_sessions?token_hash=eq.${encodeURIComponent(await hash(token))}`, { method: 'DELETE' }); return json({ wallet: null }); }
   if (path === '/api/lobby' && request.method === 'GET') return json(await snapshot());
   if (path === '/api/pairs' && request.method === 'GET') return json(catalog());
-  if (path === '/api/balance' && request.method === 'GET') return json(await balance(await requireWallet(request)));
   if (path === '/api/lobby/events' && request.method === 'GET') {
     await requireWallet(request); const encoder = new TextEncoder(); let closed = false; let last = '';
     const stream = new ReadableStream({ start(controller) { const tick = async () => { if (closed) return; const value = JSON.stringify(await snapshot()); if (value !== last) { last = value; controller.enqueue(encoder.encode(`event: snapshot\ndata: ${value}\n\n`)); } }; const timer = setInterval(() => { tick().catch(() => undefined); }, 5_000); tick().catch(() => undefined); request.signal.addEventListener('abort', () => { closed = true; clearInterval(timer); controller.close(); }); } });
     return new Response(stream, { headers: headers({ 'content-type': 'text/event-stream', connection: 'keep-alive', 'x-accel-buffering': 'no' }) });
   }
   if (path === '/api/lobby/join' && request.method === 'POST') {
-    const wallet = await requireWallet(request); const input = await body(request); const state = await readVersion(input.expectedVersion); const signature = typeof input.depositSignature === 'string' ? input.depositSignature : '';
-    await verifyDeposit(wallet, signature); const existing = await db(`lobby_players?wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[]; if (existing.length) throw new HttpError('ALREADY_JOINED', 409, 'Wallet is already in the lobby');
+    const wallet = await requireWallet(request); const input = await body(request); const state = await readVersion(input.expectedVersion);
+    const existing = await db(`lobby_players?wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[]; if (existing.length) throw new HttpError('ALREADY_JOINED', 409, 'Wallet is already in the lobby');
     const players = await db('lobby_players?select=wallet') as Row[]; if (players.length >= Number(state.capacity)) throw new HttpError('LOBBY_FULL', 409, 'The lobby is full');
-    await db('lobby_players', { method: 'POST', body: JSON.stringify({ wallet, ready: false, joined_at_ms: Date.now(), deposit_signature: signature }) }); await bumpVersion(Number(state.version)); return json(await snapshot());
+    await db('lobby_players', { method: 'POST', body: JSON.stringify({ wallet, ready: false, joined_at_ms: Date.now() }) }); await bumpVersion(Number(state.version)); return json(await snapshot());
   }
   if (path === '/api/lobby/ready' && request.method === 'POST') {
     const wallet = await requireWallet(request); const input = await body(request); const state = await readVersion(input.expectedVersion); if (typeof input.ready !== 'boolean') throw new HttpError('INVALID_BODY', 400, 'Ready state is required');

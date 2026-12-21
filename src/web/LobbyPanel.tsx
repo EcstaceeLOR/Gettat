@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import bs58 from 'bs58';
-import { Connection, PublicKey, Transaction } from '@solana/web3.js';
-import { createAssociatedTokenAccountInstruction, createTransferCheckedInstruction, getAssociatedTokenAddress } from '@solana/spl-token';
 import { catalogSnapshot } from '../game/pairs.js';
 import { Button, PlayerToken } from './components.js';
 
@@ -12,7 +10,6 @@ type InjectedWallet = {
   connect(): Promise<unknown>;
   disconnect(): Promise<void>;
   signMessage(message: Uint8Array): Promise<{ signature: Uint8Array } | Uint8Array>;
-  sendTransaction(transaction: Transaction, connection: Connection): Promise<string>;
   on?(event: string, listener: () => void): void;
   off?(event: string, listener: () => void): void;
 };
@@ -32,13 +29,11 @@ type LobbySnapshot = {
   eliminatedWallets: string[];
   capacity: number;
   minPlayers: number;
-  stake: { mode: 'devnet' | 'unconfigured'; amount: string; token: 'test USDC'; mint: string; escrowWallet: string; decimals: number; network: 'devnet'; rpcUrl: string };
+  entry: 'free';
   pairs: PairDefinition[];
   lineups: Record<string, string[]>;
 };
 type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
-type Balance = { sol: string; testUsdc: string; network: 'devnet' };
-
 const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_APP_STAGE === 'vercel-demo';
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const sessionTokenKey = 'gettat_session_token';
@@ -56,7 +51,7 @@ const demoLobby: LobbySnapshot = {
   eliminatedWallets: [],
   capacity: 11,
   minPlayers: 6,
-  stake: { mode: 'unconfigured', amount: '1', token: 'test USDC', mint: 'devnet-demo', escrowWallet: 'devnet-demo', decimals: 6, network: 'devnet', rpcUrl: 'https://api.devnet.solana.com' },
+  entry: 'free',
   pairs: catalogSnapshot(),
   lineups: {},
 };
@@ -78,17 +73,10 @@ function walletProvider(kind: 'phantom' | 'solflare'): InjectedWallet | undefine
 
 function shortWallet(wallet: string): string { return `${wallet.slice(0, 4)}…${wallet.slice(-4)}`; }
 
-function tokenBaseUnits(amount: string, decimals: number): bigint {
-  const [whole = '', fraction = ''] = amount.split('.');
-  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0');
-}
-
 export function LobbyPanel() {
   const [wallet, setWallet] = useState<string | null>(null);
   const [provider, setProvider] = useState<InjectedWallet | null>(null);
   const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
-  const [balance, setBalance] = useState<Balance | null>(null);
-  const [balanceStatus, setBalanceStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Loading lobby…');
   const [draftLineup, setDraftLineup] = useState<string[]>([]);
@@ -96,7 +84,6 @@ export function LobbyPanel() {
   useEffect(() => {
     if (isDemoMode) {
       setLobby(demoLobby);
-      setBalanceStatus('ready');
       setMessage('Seeded preview lobby ready. Wallet and token actions are disabled in demo mode.');
       return undefined;
     }
@@ -112,11 +99,7 @@ export function LobbyPanel() {
   }, []);
 
   useEffect(() => {
-    if (!wallet) { setBalance(null); return; }
-    setBalanceStatus('loading');
-    api<Balance>('/api/balance')
-      .then(value => { setBalance(value); setBalanceStatus('ready'); })
-      .catch(() => { setBalance(null); setBalanceStatus('unavailable'); });
+    if (!wallet) return;
     const token = localStorage.getItem(sessionTokenKey);
     const events = new EventSource(`${apiBase}/api/lobby/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
     events.addEventListener('snapshot', event => setLobby(JSON.parse((event as MessageEvent).data) as LobbySnapshot));
@@ -158,36 +141,11 @@ export function LobbyPanel() {
     if (!lobby) return;
     setBusy(true); setMessage('Updating lobby…');
     try {
-      let depositSignature: string | undefined;
-      if (path === 'join') {
-        if (!provider || !wallet) throw new Error('Connect a wallet that can send transactions');
-        if (lobby.stake.mode !== 'devnet') throw new Error('The devnet escrow wallet is not configured');
-        setMessage(`Approve the ${lobby.stake.amount} ${lobby.stake.token} deposit…`);
-        const connection = new Connection(lobby.stake.rpcUrl, 'confirmed');
-        const owner = new PublicKey(wallet);
-        const mint = new PublicKey(lobby.stake.mint);
-        const escrow = new PublicKey(lobby.stake.escrowWallet);
-        const sourceAta = await getAssociatedTokenAddress(mint, owner);
-        const destinationAta = await getAssociatedTokenAddress(mint, escrow);
-        const transaction = new Transaction();
-        if (!await connection.getAccountInfo(destinationAta)) {
-          transaction.add(createAssociatedTokenAccountInstruction(owner, destinationAta, escrow, mint));
-        }
-        transaction.add(createTransferCheckedInstruction(
-          sourceAta, mint, destinationAta, owner, tokenBaseUnits(lobby.stake.amount, lobby.stake.decimals), lobby.stake.decimals,
-        ));
-        const latest = await connection.getLatestBlockhash('confirmed');
-        transaction.feePayer = owner;
-        transaction.recentBlockhash = latest.blockhash;
-        depositSignature = await provider.sendTransaction(transaction, connection);
-        setMessage('Confirming deposit on devnet…');
-        await connection.confirmTransaction({ signature: depositSignature, ...latest }, 'confirmed');
-      }
       const snapshot = await api<LobbySnapshot>(`/api/lobby/${path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ expectedVersion: lobby.version, ...(depositSignature ? { depositSignature } : {}), ...(ready === undefined ? {} : { ready }) }),
+        body: JSON.stringify({ expectedVersion: lobby.version, ...(ready === undefined ? {} : { ready }) }),
       });
-      setLobby(snapshot); setMessage(path === 'join' ? 'Deposit confirmed. You joined the lobby.' : ready ? 'You are ready.' : 'Ready state removed.');
+      setLobby(snapshot); setMessage(path === 'join' ? 'You joined the free lobby.' : ready ? 'You are ready.' : 'Ready state removed.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Lobby action failed.');
       api<LobbySnapshot>('/api/lobby').then(setLobby).catch(() => undefined);
@@ -218,8 +176,8 @@ export function LobbyPanel() {
     <section className="lobby-section section-pad" id="lobby" aria-labelledby="lobby-title" aria-busy={!lobby || busy}>
       <div className="page-width">
         <div className="section-heading">
-          <div><span className="eyebrow">LIVE LOBBY / DEVNET</span><h2 id="lobby-title">Enter the circle.</h2>
-            <p>Connect a wallet, deposit the fixed devnet stake, and see other players arrive in real time.</p></div>
+          <div><span className="eyebrow">LIVE LOBBY / FREE ENTRY</span><h2 id="lobby-title">Enter the circle.</h2>
+            <p>Connect a wallet to identify yourself, join for free, and see other players arrive in real time.</p></div>
           <span className="count-pill">{lobby?.players.length ?? 0} / {lobby?.capacity ?? 11} PLAYERS</span>
         </div>
         <div className="lobby-layout">
@@ -228,12 +186,8 @@ export function LobbyPanel() {
             {wallet ? (
               <>
                 <strong className="lobby-card__address" title={wallet}>{shortWallet(wallet)}</strong>
-                <div className="lobby-balances"><span>DEVNET SOL <b>{balance?.sol ?? '—'}</b></span>
-                  <span>TEST USDC <b>{balance?.testUsdc ?? '—'}</b></span></div>
-                <span className="lobby-card__balance-status">{balanceStatus === 'loading' ? 'Loading devnet balances…' :
-                  balanceStatus === 'unavailable' ? 'Devnet balances are unavailable right now.' : 'Devnet balances refreshed.'}</span>
-                <p className="lobby-card__note">Entry: <b>{lobby?.stake.amount ?? '—'} test USDC</b>. Your wallet signs the transfer to the devnet escrow.</p>
-                {!ownPlayer && !locked && <Button disabled={busy || !lobby || lobby.stake.mode !== 'devnet'} onClick={() => action('join')}>{lobby?.stake.mode === 'devnet' ? 'Deposit & join lobby' : 'Escrow not configured'}</Button>}
+                <p className="lobby-card__note">Free entry. Your wallet signs only an authentication message; no tokens move.</p>
+                {!ownPlayer && !locked && <Button disabled={busy || !lobby} onClick={() => action('join')}>Join lobby for free</Button>}
                 {ownPlayer && !locked && <Button disabled={busy} tone={ownPlayer.ready ? 'outline' : 'primary'} onClick={() => action('ready', !ownPlayer.ready)}>
                   {ownPlayer.ready ? 'Cancel ready' : 'I’m ready'}</Button>}
                 {ownPlayer && locked && <span className="lobby-card__locked">Lobby locked · portfolio selection is next</span>}

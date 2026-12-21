@@ -1,4 +1,6 @@
-# USDC escrow and settlement
+# Archived: USDC escrow and settlement
+
+Gettat's current MVP is free-entry. Players do not wager real or test funds, and no escrow wallet is configured or required. This document describes a future optional prize-custody integration only; it is not part of the deployed lobby flow.
 
 Gettat's prize pot is an SPL token vault owned by the on-chain `gettat-escrow` match PDA. The program is deliberately split into small, replay-safe instructions:
 

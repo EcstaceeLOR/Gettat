@@ -10,7 +10,7 @@ type Options = {
   lobby: LobbyStore;
   auth: WalletAuth;
   balanceFor: (wallet: string) => Promise<Balance>;
-  verifyDeposit: (wallet: string, signature: string) => Promise<void>;
+  verifyDeposit?: (wallet: string, signature: string) => Promise<void>;
   distDir: string;
 };
 
@@ -50,7 +50,7 @@ const contentTypes: Record<string, string> = {
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verifyDepositFn, distDir }: Options): Server {
+export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): Server {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -100,11 +100,11 @@ export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verify
       if (path === '/api/lobby/join' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);
         const body = await bodyJson(req);
-        if (!Number.isSafeInteger(body.expectedVersion) || typeof body.depositSignature !== 'string') {
-          throw new AuthError('INVALID_BODY', 'Lobby version and deposit signature are required');
+        if (!Number.isSafeInteger(body.expectedVersion)) {
+          throw new AuthError('INVALID_BODY', 'Lobby version is required');
         }
-        await verifyDepositFn(wallet, body.depositSignature);
-        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number, body.depositSignature));
+        const freeEntryId = typeof body.depositSignature === 'string' ? body.depositSignature : `free-${wallet}-${Date.now()}`;
+        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number, freeEntryId));
       }
       if (path === '/api/lobby/ready' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);
