@@ -4,11 +4,11 @@ Each player locks five virtual trading pairs before the match. Every pair has eq
 
 ## Round 1: survival
 
-Mingle calls a group size of 2, 3, or 4. Players have three minutes to join a complete team of that size. A player who is not in a complete team when time expires is eliminated. The top two or three complete teams advance so the second call can still form at least two teams.
+Mingle calls a group size of 2, 3, or 4. Players choose a room during a timed window. Room occupancy is hidden and a choice is a request, not a guaranteed entry. Each eligible player has one active request. At the deadline the server freezes the eligible roster and choices, then records a canonical request hash before requesting MagicBlock randomness. Rooms with exactly the called size advance everyone. Overcrowded rooms select exactly the called size using the verified random value; each applicant has one equal entry. Underfilled rooms eliminate everyone. Players with no request are eliminated.
 
 ## Round 2: strategy
 
-Survivors regroup into a feasible different group size. Players who do not join a complete team are eliminated. Complete teams are ranked by the average number of pairs shared across every pair of teammates. The top team wins.
+Survivors make fresh hidden room choices for a feasible different group size. The same exact, overcrowded, and underfilled room rules apply. Final surviving teams are ranked by the average number of pairs shared across every pair of teammates. The top team wins.
 
 For a room of size `k`, the score is:
 
@@ -16,8 +16,8 @@ For a room of size `k`, the score is:
 sum(shared pairs across every teammate comparison) / C(k, 2)
 ```
 
-The ranking helper in [`src/game/strategy.ts`](../src/game/strategy.ts) implements this overlap calculation and uses earlier room completion as the tie-breaker. Individual portfolio performance and prize distribution require separate authoritative price and payout records; those are not part of the current live backend.
+The ranking helper in [`src/game/strategy.ts`](../src/game/strategy.ts) implements this overlap calculation. The new door resolution helper in [`src/game/doorLottery.ts`](../src/game/doorLottery.ts) consumes a frozen request set and a verified 32-byte random value. Because rooms now close together at a deadline, earlier completion time must not decide ties; a fair final tie rule still needs to be connected to the live match coordinator. Individual portfolio performance and prize distribution require separate authoritative price and payout records; those are not part of the current live backend.
 
 ## Implementation status
 
-The TypeScript rules engine models both rounds, but the deployed API does not yet create match state, run grouping deadlines, or persist round outcomes. The interface reports this state instead of showing fixed calls or simulated teams.
+The deployed API does not yet create match state, accept room requests, freeze deadlines, call MagicBlock VRF, or persist round outcomes. The interface reports this state instead of showing fixed calls or simulated teams. The door resolution helper and its tests establish the lottery behavior but are not a live game flow.
