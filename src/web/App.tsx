@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FirstRoundPanel } from './FirstRoundPanel.js';
 import { SecondRoundPanel } from './SecondRoundPanel.js';
+import { ResultsPanel } from './ResultsPanel.js';
 import { LobbyPanel } from './LobbyPanel.js';
 import {
   AppShell,
@@ -211,6 +212,8 @@ export default function App() {
       <FirstRoundPanel />
 
       <SecondRoundPanel />
+
+      <ResultsPanel />
 
       <section className="how-section section-pad" id="how-it-works" aria-labelledby="how-title">
         <div className="page-width">
