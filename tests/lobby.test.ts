@@ -8,6 +8,7 @@ import { WalletAuth } from '../server/auth.js';
 import { createAppServer } from '../server/http.js';
 import { LobbyStore } from '../server/lobby.js';
 import { baseUnits, stakeConfigFromEnv, verifyDeposit, StakeError } from '../server/stake.js';
+import { PAIR_CATALOG, validateCanonicalLineup } from '../src/game/pairs.js';
 
 const testStake = stakeConfigFromEnv({ GETTAT_ESCROW_WALLET: '11111111111111111111111111111111' });
 
@@ -36,6 +37,14 @@ test('deposit verification checks signer, destination and exact amount', async (
   } as never;
   await assert.doesNotReject(() => verifyDeposit(connection, testStake, 'wallet-one', 'confirmed-signature'));
   await assert.rejects(() => verifyDeposit(connection, testStake, 'wallet-two', 'wrong-owner'), { code: 'STAKE_OWNER_MISMATCH' });
+});
+
+test('canonical catalog rejects duplicates and unavailable pairs', () => {
+  const active = PAIR_CATALOG.filter(pair => pair.status === 'active').slice(0, 5).map(pair => pair.id);
+  assert.equal(validateCanonicalLineup(active).length, 5);
+  assert.throws(() => validateCanonicalLineup([...active.slice(0, 4), active[0]!]), { code: 'INVALID_LINEUP' });
+  assert.throws(() => validateCanonicalLineup([...active.slice(0, 4), 'step-usdc']), { code: 'PAIR_UNAVAILABLE' });
+  assert.throws(() => validateCanonicalLineup(['unknown-a', 'unknown-b', 'unknown-c', 'unknown-d', 'unknown-e']), { code: 'UNKNOWN_PAIR' });
 });
 
 async function temporaryLobby(): Promise<{ store: LobbyStore; file: string; cleanup: () => Promise<void> }> {
@@ -78,6 +87,24 @@ test('concurrent joins with one version cannot both claim a slot', async () => {
     assert.equal(store.snapshot().players.length, 1);
     await store.join('c', store.snapshot().version, 'c-signature');
     assert.equal(store.snapshot().players.length, 2);
+  } finally { await cleanup(); }
+});
+
+test('five-pair lineup locks are authoritative, immutable and persistent', async () => {
+  const { store, file, cleanup } = await temporaryLobby();
+  try {
+    let snapshot = store.snapshot();
+    for (let index = 1; index <= 6; index++) snapshot = await store.join(`lineup-wallet-${index}`, snapshot.version, `lineup-signature-${index}`);
+    for (let index = 1; index <= 6; index++) snapshot = await store.setReady(`lineup-wallet-${index}`, true, snapshot.version);
+    assert.equal(snapshot.phase, 'portfolio-lock');
+    const draft = PAIR_CATALOG.filter(pair => pair.status === 'active').slice(0, 5).map(pair => pair.id);
+    snapshot = await store.lockLineup('lineup-wallet-1', draft, snapshot.version);
+    draft[0] = 'wif-sol';
+    assert.deepEqual(snapshot.lineups['lineup-wallet-1'], ['sol-usdc', 'sol-usdt', 'btc-usdc', 'eth-usdc', 'jup-sol']);
+    await assert.rejects(() => store.lockLineup('lineup-wallet-1', draft, snapshot.version), { code: 'LINEUP_LOCKED' });
+    await assert.rejects(() => store.lockLineup('lineup-wallet-2', ['sol-usdc', 'sol-usdt'], snapshot.version), { code: 'INVALID_LINEUP' });
+    const reopened = await LobbyStore.open(file, 11, 6, testStake);
+    assert.deepEqual(reopened.snapshot().lineups['lineup-wallet-1'], snapshot.lineups['lineup-wallet-1']);
   } finally { await cleanup(); }
 });
 

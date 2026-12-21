@@ -133,7 +133,7 @@ function LineupPreview() {
                 </li>
               ))}
             </ol>
-            <p className="lineup-panel__hint">This preview is local to your browser. Wallet and lineup locking arrive in the next issues.</p>
+            <p className="lineup-panel__hint">This is a visual catalog preview. The live lobby below saves and locks your canonical five-pair lineup.</p>
             <Button tone="outline" className="lineup-panel__reset" onClick={() => setSelected(initialSelection)}>
               Reset sample lineup
             </Button>
