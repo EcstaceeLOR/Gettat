@@ -4,6 +4,7 @@ import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { WalletAuth } from './auth.js';
 import { createAppServer } from './http.js';
 import { LobbyStore } from './lobby.js';
+import { stakeConfigFromEnv, verifyDeposit } from './stake.js';
 
 loadEnv({ path: '.env.local', quiet: true });
 
@@ -11,11 +12,13 @@ const rpcUrl = process.env.SOLANA_RPC_URL || 'https://api.devnet.solana.com';
 const testUsdcMint = process.env.TEST_USDC_MINT || '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
 const connection = new Connection(rpcUrl, 'confirmed');
 const mint = new PublicKey(testUsdcMint);
-const lobby = await LobbyStore.open(resolve(process.env.LOBBY_DATA_PATH || 'data/lobby.json'));
+const stake = stakeConfigFromEnv();
+const lobby = await LobbyStore.open(resolve(process.env.LOBBY_DATA_PATH || 'data/lobby.json'), 11, 6, stake);
 const auth = new WalletAuth();
 
 const server = createAppServer({
   lobby, auth, distDir: resolve('dist'),
+  verifyDeposit: (wallet, signature) => verifyDeposit(connection, stake, wallet, signature),
   balanceFor: async wallet => {
     const owner = new PublicKey(wallet);
     const [lamports, tokenAccounts] = await Promise.all([

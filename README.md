@@ -2,7 +2,7 @@
 
 **The market is social.** Gettat!!! is a two-round multiplayer survival game for Solana. Players lock a virtual lineup of five trading pairs, scramble into groups when a random number is called, and try to form the team with the strongest portfolio overlap. The winning team shares a USDC prize pot; each winner's share depends on how their own lineup performed.
 
-> **Status:** the deterministic match rules engine, responsive interface preview, wallet sign-in, and live demo lobby are implemented. Paid joins, MagicBlock gameplay, and onchain escrow remain in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
+> **Status:** the deterministic match rules engine, responsive interface preview, wallet sign-in, and funded devnet lobby are implemented. MagicBlock gameplay and production escrow settlement remain in the [implementation backlog](https://github.com/EcstaceeLOR/Gettat/issues).
 
 ![Gettat!!! grouping-symbol wordmark](docs/design/gettat-logo.svg)
 
@@ -36,7 +36,7 @@ Prices need a documented source, timestamp, and quote normalization. Missing or 
 - **Ephemeral Rollups** are the planned live interaction layer for fast, atomic room joins and visible multiplayer state. Final groups and eliminations must be committed before scoring and settlement.
 - **Solana** holds the prize escrow and final payout/refund record. A virtual lineup never implies custody of the selected assets.
 
-The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation. The shared [rules engine](docs/rules-engine.md) already defines the match phases and deterministic calculations; it does not call MagicBlock or Solana yet. The [frontend foundation](docs/frontend.md) includes an interactive design preview; the [lobby](docs/lobby.md) is live but has no paid stake until escrow exists.
+The concrete program and client APIs will be chosen against the [current MagicBlock documentation](https://docs.magicblock.gg/) during implementation. The shared [rules engine](docs/rules-engine.md) already defines the match phases and deterministic calculations; the funded lobby now verifies devnet SPL deposits before admission. The [frontend foundation](docs/frontend.md) includes an interactive design preview; production settlement and refunds remain separate from the devnet deposit gate.
 
 ```mermaid
 flowchart LR
@@ -103,7 +103,7 @@ npm run build
 npm start
 ```
 
-`npm start` serves the built site and API together on `PORT` (default `3000`). The site is emitted to `dist/`; the API persists its single demo lobby in `data/lobby.json`. Copy `.env.example` to `.env.local` for public stage label and devnet RPC settings; never place secrets in `VITE_` variables. See the [rules engine](docs/rules-engine.md), [frontend](docs/frontend.md), and [lobby](docs/lobby.md) guides for integration boundaries. The onchain and MagicBlock issues will add their own environment and test commands.
+`npm start` serves the built site and API together on `PORT` (default `3000`). The site is emitted to `dist/`; the API persists its single lobby in `data/lobby.json`. Copy `.env.example` to `.env.local`, set `GETTAT_ESCROW_WALLET`, and use a devnet wallet funded with the configured test USDC. See the [rules engine](docs/rules-engine.md), [frontend](docs/frontend.md), and [lobby](docs/lobby.md) guides for integration boundaries. The MagicBlock and production settlement issues will add their own environment and test commands.
 
 ## License
 

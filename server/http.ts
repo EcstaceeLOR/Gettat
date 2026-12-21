@@ -3,12 +3,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { AuthError, type WalletAuth } from './auth.js';
 import { LobbyError, type LobbyStore } from './lobby.js';
+import { StakeError } from './stake.js';
 
 type Balance = { sol: string; testUsdc: string; network: 'devnet' };
 type Options = {
   lobby: LobbyStore;
   auth: WalletAuth;
   balanceFor: (wallet: string) => Promise<Balance>;
+  verifyDeposit: (wallet: string, signature: string) => Promise<void>;
   distDir: string;
 };
 
@@ -48,7 +50,7 @@ const contentTypes: Record<string, string> = {
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): Server {
+export function createAppServer({ lobby, auth, balanceFor, verifyDeposit: verifyDepositFn, distDir }: Options): Server {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -97,8 +99,11 @@ export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): 
       if (path === '/api/lobby/join' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);
         const body = await bodyJson(req);
-        if (!Number.isSafeInteger(body.expectedVersion)) throw new AuthError('INVALID_BODY', 'Lobby version is required');
-        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number));
+        if (!Number.isSafeInteger(body.expectedVersion) || typeof body.depositSignature !== 'string') {
+          throw new AuthError('INVALID_BODY', 'Lobby version and deposit signature are required');
+        }
+        await verifyDepositFn(wallet, body.depositSignature);
+        return sendJson(res, 200, await lobby.join(wallet, body.expectedVersion as number, body.depositSignature));
       }
       if (path === '/api/lobby/ready' && req.method === 'POST') {
         const wallet = requireWallet(req, auth);
@@ -120,9 +125,9 @@ export function createAppServer({ lobby, auth, balanceFor, distDir }: Options): 
       res.end(req.method === 'HEAD' ? undefined : await readFile(target));
     } catch (error) {
       if (res.headersSent) { res.end(); return; }
-      const known = error instanceof LobbyError || error instanceof AuthError;
+      const known = error instanceof LobbyError || error instanceof AuthError || error instanceof StakeError;
       const code = known ? error.code : 'SERVER_ERROR';
-      const status = code === 'UNAUTHORIZED' ? 401 : code === 'SERVER_ERROR' ? 500 :
+      const status = code === 'UNAUTHORIZED' ? 401 : code === 'STAKE_UNAVAILABLE' ? 503 : code === 'SERVER_ERROR' ? 500 :
         code === 'INVALID_BODY' || code === 'INVALID_WALLET' || code === 'BODY_TOO_LARGE' ? 400 : 409;
       sendJson(res, status, { error: code, message: known ? error.message : 'Unexpected server error' });
       if (!known) console.error(error);

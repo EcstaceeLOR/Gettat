@@ -7,12 +7,42 @@ import nacl from 'tweetnacl';
 import { WalletAuth } from '../server/auth.js';
 import { createAppServer } from '../server/http.js';
 import { LobbyStore } from '../server/lobby.js';
+import { baseUnits, stakeConfigFromEnv, verifyDeposit, StakeError } from '../server/stake.js';
+
+const testStake = stakeConfigFromEnv({ GETTAT_ESCROW_WALLET: '11111111111111111111111111111111' });
+
+test('stake amounts convert exactly to token base units', () => {
+  assert.equal(baseUnits('1', 6), 1_000_000n);
+  assert.equal(baseUnits('0.25', 6), 250_000n);
+  assert.throws(() => baseUnits('1.0000001', 6), StakeError);
+});
+
+test('deposit verification checks signer, destination and exact amount', async () => {
+  const connection = {
+    getParsedTransaction: async () => ({
+      meta: {
+        err: null,
+        preTokenBalances: [
+          { mint: testStake.mint, owner: 'wallet-one', uiTokenAmount: { amount: '5000000' } },
+          { mint: testStake.mint, owner: testStake.escrowWallet, uiTokenAmount: { amount: '1000000' } },
+        ],
+        postTokenBalances: [
+          { mint: testStake.mint, owner: 'wallet-one', uiTokenAmount: { amount: '4000000' } },
+          { mint: testStake.mint, owner: testStake.escrowWallet, uiTokenAmount: { amount: '2000000' } },
+        ],
+      },
+      transaction: { message: { accountKeys: [{ signer: true, pubkey: { toBase58: () => 'wallet-one' } }] } },
+    }),
+  } as never;
+  await assert.doesNotReject(() => verifyDeposit(connection, testStake, 'wallet-one', 'confirmed-signature'));
+  await assert.rejects(() => verifyDeposit(connection, testStake, 'wallet-two', 'wrong-owner'), { code: 'STAKE_OWNER_MISMATCH' });
+});
 
 async function temporaryLobby(): Promise<{ store: LobbyStore; file: string; cleanup: () => Promise<void> }> {
   await mkdir('data', { recursive: true });
   const dir = await mkdtemp(resolve('data/test-lobby-'));
   const file = resolve(dir, 'lobby.json');
-  return { store: await LobbyStore.open(file), file, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  return { store: await LobbyStore.open(file, 11, 6, testStake), file, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
 test('join, readiness, lock, eliminated actions and persistence are authoritative', async () => {
@@ -21,19 +51,19 @@ test('join, readiness, lock, eliminated actions and persistence are authoritativ
     const seen: number[] = [];
     const unsubscribe = store.subscribe(snapshot => seen.push(snapshot.version));
     let snapshot = store.snapshot();
-    for (let index = 1; index <= 6; index++) snapshot = await store.join(`wallet${index}`, snapshot.version);
+    for (let index = 1; index <= 6; index++) snapshot = await store.join(`wallet${index}`, snapshot.version, `signature-${index}`);
     assert.equal(snapshot.players.length, 6);
-    await assert.rejects(() => store.join('wallet1', snapshot.version), { code: 'ALREADY_JOINED' });
+    await assert.rejects(() => store.join('wallet1', snapshot.version, 'duplicate'), { code: 'ALREADY_JOINED' });
     for (let index = 1; index <= 5; index++) snapshot = await store.setReady(`wallet${index}`, true, snapshot.version);
     assert.equal(snapshot.phase, 'open');
     snapshot = await store.setReady('wallet6', true, snapshot.version);
     assert.equal(snapshot.phase, 'portfolio-lock');
-    await assert.rejects(() => store.join('late', snapshot.version), { code: 'LOBBY_LOCKED' });
+    await assert.rejects(() => store.join('late', snapshot.version, 'late-signature'), { code: 'LOBBY_LOCKED' });
     snapshot = await store.markEliminated('wallet1', snapshot.version);
     await assert.rejects(() => store.setReady('wallet1', false, snapshot.version), { code: 'LOBBY_LOCKED' });
     unsubscribe();
     assert.equal(seen.at(-1), snapshot.version);
-    const reopened = await LobbyStore.open(file);
+    const reopened = await LobbyStore.open(file, 11, 6, testStake);
     assert.deepEqual(reopened.snapshot().players, snapshot.players);
     assert.deepEqual(reopened.snapshot().eliminatedWallets, ['wallet1']);
   } finally { await cleanup(); }
@@ -42,11 +72,11 @@ test('join, readiness, lock, eliminated actions and persistence are authoritativ
 test('concurrent joins with one version cannot both claim a slot', async () => {
   const { store, cleanup } = await temporaryLobby();
   try {
-    const results = await Promise.allSettled([store.join('a', 0), store.join('b', 0)]);
+    const results = await Promise.allSettled([store.join('a', 0, 'a-signature'), store.join('b', 0, 'b-signature')]);
     assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
     assert.equal(results.filter(result => result.status === 'rejected').length, 1);
     assert.equal(store.snapshot().players.length, 1);
-    await store.join('c', store.snapshot().version);
+    await store.join('c', store.snapshot().version, 'c-signature');
     assert.equal(store.snapshot().players.length, 2);
   } finally { await cleanup(); }
 });
@@ -69,7 +99,8 @@ test('two authenticated HTTP sessions share roster updates through SSE', async (
   const { store, cleanup } = await temporaryLobby();
   const auth = new WalletAuth();
   const server = createAppServer({ lobby: store, auth, distDir: resolve('dist'),
-    balanceFor: async () => ({ sol: '1.0000', testUsdc: '0.00', network: 'devnet' }) });
+    balanceFor: async () => ({ sol: '1.0000', testUsdc: '0.00', network: 'devnet' }),
+    verifyDeposit: async (_wallet, signature) => { if (signature !== 'deposit-one') throw new Error('bad deposit'); } });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing test port');
@@ -94,13 +125,13 @@ test('two authenticated HTTP sessions share roster updates through SSE', async (
     await reader.read(); // initial snapshot
     const initial = store.snapshot();
     const joined = await fetch(`${base}/api/lobby/join`, { method: 'POST', headers: { cookie: second.cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ expectedVersion: initial.version }) });
+      body: JSON.stringify({ expectedVersion: initial.version, depositSignature: 'deposit-one' }) });
     assert.equal(joined.status, 200);
     const update = new TextDecoder().decode((await reader.read()).value);
     assert.match(update, /event: snapshot/);
     assert.match(update, new RegExp(second.wallet));
     const duplicate = await fetch(`${base}/api/lobby/join`, { method: 'POST', headers: { cookie: second.cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ expectedVersion: store.snapshot().version }) });
+      body: JSON.stringify({ expectedVersion: store.snapshot().version, depositSignature: 'deposit-one' }) });
     assert.equal(duplicate.status, 409);
     const unauthorized = await fetch(`${base}/api/lobby/ready`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     assert.equal(unauthorized.status, 401);

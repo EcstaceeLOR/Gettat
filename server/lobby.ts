@@ -1,18 +1,20 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import type { StakeConfig } from './stake.js';
 
 export type LobbyPhase = 'open' | 'portfolio-lock';
-export interface LobbyPlayer { wallet: string; ready: boolean; joinedAtMs: number }
+export interface LobbyPlayer { wallet: string; ready: boolean; joinedAtMs: number; depositSignature: string }
 export interface LobbyState {
   version: number;
   phase: LobbyPhase;
   players: LobbyPlayer[];
   eliminatedWallets: string[];
+  usedDepositSignatures: string[];
 }
 export interface LobbySnapshot extends LobbyState {
   capacity: number;
   minPlayers: number;
-  stake: { mode: 'demo'; amount: '0'; token: 'test USDC' };
+  stake: StakeConfig;
 }
 
 export class LobbyError extends Error {
@@ -22,7 +24,7 @@ export class LobbyError extends Error {
   }
 }
 
-const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [] });
+const freshState = (): LobbyState => ({ version: 0, phase: 'open', players: [], eliminatedWallets: [], usedDepositSignatures: [] });
 
 export class LobbyStore {
   private state: LobbyState;
@@ -33,10 +35,11 @@ export class LobbyStore {
     private readonly file: string,
     private readonly capacity: number,
     private readonly minPlayers: number,
+    private readonly stake: StakeConfig,
     state: LobbyState,
   ) { this.state = state; }
 
-  static async open(file: string, capacity = 11, minPlayers = 6): Promise<LobbyStore> {
+  static async open(file: string, capacity = 11, minPlayers = 6, stake: StakeConfig): Promise<LobbyStore> {
     if (!Number.isSafeInteger(capacity) || !Number.isSafeInteger(minPlayers) ||
       minPlayers < 2 || capacity < minPlayers) throw new Error('Invalid lobby capacity');
     let state = freshState();
@@ -45,11 +48,21 @@ export class LobbyStore {
       if (!parsed || typeof parsed !== 'object' || !('players' in parsed) || !Array.isArray(parsed.players)) {
         throw new Error('Invalid persisted lobby');
       }
-      state = parsed as LobbyState;
+      const candidate = parsed as Partial<LobbyState>;
+      state = {
+        version: Number.isSafeInteger(candidate.version) ? candidate.version ?? 0 : 0,
+        phase: candidate.phase === 'portfolio-lock' ? 'portfolio-lock' : 'open',
+        players: Array.isArray(candidate.players) ? candidate.players.map(player => ({
+          wallet: player.wallet, ready: player.ready === true, joinedAtMs: player.joinedAtMs,
+          depositSignature: player.depositSignature || `legacy-${player.wallet}`,
+        })) : [],
+        eliminatedWallets: Array.isArray(candidate.eliminatedWallets) ? candidate.eliminatedWallets : [],
+        usedDepositSignatures: Array.isArray(candidate.usedDepositSignatures) ? candidate.usedDepositSignatures : [],
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    return new LobbyStore(file, capacity, minPlayers, state);
+    return new LobbyStore(file, capacity, minPlayers, stake, state);
   }
 
   snapshot(): LobbySnapshot {
@@ -59,7 +72,7 @@ export class LobbyStore {
       eliminatedWallets: [...this.state.eliminatedWallets],
       capacity: this.capacity,
       minPlayers: this.minPlayers,
-      stake: { mode: 'demo', amount: '0', token: 'test USDC' },
+      stake: this.stake,
     };
   }
 
@@ -89,13 +102,19 @@ export class LobbyStore {
     return run;
   }
 
-  join(wallet: string, expectedVersion: number, nowMs = Date.now()): Promise<LobbySnapshot> {
+  join(wallet: string, expectedVersion: number, depositSignature: string, nowMs = Date.now()): Promise<LobbySnapshot> {
     return this.update(expectedVersion, state => {
       if (state.phase !== 'open') throw new LobbyError('LOBBY_LOCKED', 'Portfolio lock has started');
       if (state.eliminatedWallets.includes(wallet)) throw new LobbyError('ELIMINATED', 'Eliminated wallets cannot rejoin');
       if (state.players.some(player => player.wallet === wallet)) throw new LobbyError('ALREADY_JOINED', 'Wallet is already in the lobby');
       if (state.players.length >= this.capacity) throw new LobbyError('LOBBY_FULL', 'The lobby is full');
-      return { ...state, players: [...state.players, { wallet, ready: false, joinedAtMs: nowMs }] };
+      if (!depositSignature) throw new LobbyError('STAKE_REQUIRED', 'A confirmed USDC deposit is required to join');
+      if (state.usedDepositSignatures.includes(depositSignature)) throw new LobbyError('STAKE_REPLAY', 'That deposit has already joined a lobby');
+      return {
+        ...state,
+        players: [...state.players, { wallet, ready: false, joinedAtMs: nowMs, depositSignature }],
+        usedDepositSignatures: [...state.usedDepositSignatures, depositSignature],
+      };
     });
   }
 
