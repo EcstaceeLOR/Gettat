@@ -9,10 +9,39 @@ const PAIRS = [
   ['btc-usdc', 'BTC / USDC', 'BTC', 'USDC', 'active'], ['eth-usdc', 'ETH / USDC', 'ETH', 'USDC', 'active'],
   ['jup-sol', 'JUP / SOL', 'JUP', 'SOL', 'active'], ['trump-usdt', 'TRUMP / USDT', 'TRUMP', 'USDT', 'active'],
   ['bonk-sol', 'BONK / SOL', 'BONK', 'SOL', 'active'], ['pyth-usdc', 'PYTH / USDC', 'PYTH', 'USDC', 'active'],
-  ['ray-sol', 'RAY / SOL', 'RAY', 'SOL', 'active'], ['sigma-sol', 'SIGMA / SOL', 'SIGMA', 'SOL', 'active'],
+  ['ray-sol', 'RAY / SOL', 'RAY', 'SOL', 'active'], ['sigma-sol', 'SIGMA / SOL', 'SIGMA', 'SOL', 'unavailable'],
   ['drift-usdc', 'DRIFT / USDC', 'DRIFT', 'USDC', 'active'], ['wif-sol', 'WIF / SOL', 'WIF', 'SOL', 'active'],
   ['step-usdc', 'STEP / USDC', 'STEP', 'USDC', 'unavailable'],
+  ['jto-sol', 'JTO / SOL', 'JTO', 'SOL', 'active'], ['orca-sol', 'ORCA / SOL', 'ORCA', 'SOL', 'active'],
+  ['pump-sol', 'PUMP / SOL', 'PUMP', 'SOL', 'active'],
+  ['bonk-usdc', 'BONK / USDC', 'BONK', 'USDC', 'active'],
 ] as const;
+
+const COINGECKO_IDS: Record<string, string> = {
+  SOL: 'solana', USDC: 'usd-coin', USDT: 'tether', BTC: 'bitcoin', ETH: 'ethereum',
+  JUP: 'jupiter-exchange-solana', TRUMP: 'official-trump', BONK: 'bonk',
+  PYTH: 'pyth-network', RAY: 'raydium', WIF: 'dogwifcoin', DRIFT: 'drift-protocol',
+  JTO: 'jito-governance-token', ORCA: 'orca', PUMP: 'pump-fun',
+};
+let marketCache: { at: number; data: unknown } | null = null;
+async function market(): Promise<unknown> {
+  if (marketCache && Date.now() - marketCache.at < 20_000) return marketCache.data;
+  const ids = [...new Set(PAIRS.filter(pair => pair[4] === 'active').flatMap(pair => [COINGECKO_IDS[pair[2]], COINGECKO_IDS[pair[3]]]))].join(',');
+  const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`, { headers: { accept: 'application/json' } });
+  if (!response.ok) throw new HttpError('MARKET_UNAVAILABLE', 503, 'Live market prices are temporarily unavailable');
+  const prices = await response.json() as Record<string, { usd?: number; usd_24h_change?: number }>;
+  const pairs = PAIRS.filter(pair => pair[4] === 'active').map(([id, , base, quote]) => {
+    const basePrice = prices[COINGECKO_IDS[base]];
+    const quotePrice = prices[COINGECKO_IDS[quote]];
+    if (!basePrice?.usd || !quotePrice?.usd) return null;
+    const baseChange = basePrice.usd_24h_change ?? 0;
+    const quoteChange = quotePrice.usd_24h_change ?? 0;
+    return { id, price: basePrice.usd / quotePrice.usd, change24h: ((1 + baseChange / 100) / (1 + quoteChange / 100) - 1) * 100 };
+  }).filter(Boolean);
+  const data = { source: 'CoinGecko', observedAt: Date.now(), pairs };
+  marketCache = { at: Date.now(), data };
+  return data;
+}
 
 type Row = Record<string, unknown>;
 class HttpError extends Error { constructor(public code: string, public status: number, message: string) { super(message); } }
@@ -78,7 +107,7 @@ async function pointsFor(wallet: string): Promise<number> {
   if (!rows.length) throw new Error('Points account could not be created');
   return Number(rows[0]?.balance);
 }
-function catalog() { return PAIRS.map(([id, displayName, base, quote, status]) => ({ id, displayName, base, quote, status, ...(status === 'unavailable' ? { unavailableReason: 'Pair is delisted from the eligible catalog' } : {}) })); }
+function catalog() { return PAIRS.map(([id, displayName, base, quote, status]) => ({ id, displayName, base, quote, status, ...(status === 'unavailable' ? { unavailableReason: 'Live pricing is not available for this pair' } : {}) })); }
 async function snapshot() {
   const [stateRows, players, lineups] = await Promise.all([
     db('lobby_state?id=eq.true&select=*') as Promise<Row[]>,
@@ -131,6 +160,7 @@ async function handle(request: Request): Promise<Response> {
   if (path === '/api/logout' && request.method === 'POST') { const token = tokenFrom(request); if (token) await db(`wallet_sessions?token_hash=eq.${encodeURIComponent(await hash(token))}`, { method: 'DELETE' }); return json({ wallet: null }); }
   if (path === '/api/lobby' && request.method === 'GET') return json(await snapshot());
   if (path === '/api/pairs' && request.method === 'GET') return json(catalog());
+  if (path === '/api/market' && request.method === 'GET') return json(await market());
   if (path === '/api/lobby/events' && request.method === 'GET') {
     await requireWallet(request); const encoder = new TextEncoder(); let closed = false; let last = '';
     const stream = new ReadableStream({ start(controller) { const tick = async () => { if (closed) return; const value = JSON.stringify(await snapshot()); if (value !== last) { last = value; controller.enqueue(encoder.encode(`event: snapshot\ndata: ${value}\n\n`)); } }; const timer = setInterval(() => { tick().catch(() => undefined); }, 5_000); tick().catch(() => undefined); request.signal.addEventListener('abort', () => { closed = true; clearInterval(timer); controller.close(); }); } });

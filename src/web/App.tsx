@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import bs58 from 'bs58';
-import type { WalletConnectWalletAdapter } from '@walletconnect/solana-adapter';
+import { WalletConnectWalletAdapter } from '@walletconnect/solana-adapter';
+import { WalletAdapterNetwork } from '@solana/wallet-adapter-base';
 import { Button, BrandLogo, Card, EmptyState, PageIntro, PlayerAvatar, StatusPill } from './components.js';
 import arenaArtwork from './assets/mingle-arena.webp';
-import vaultArtwork from './assets/mingle-vault.webp';
 import portalArtwork from './assets/mingle-portal.webp';
 import finalRevealArtwork from './assets/mingle-final-reveal.webp';
 
 type PairDefinition = { id: string; displayName: string; base: string; quote: string; status: 'active' | 'unavailable'; unavailableReason?: string };
+type MarketPair = { id: string; price: number; change24h: number };
+type MarketSnapshot = { source: string; observedAt: number; pairs: MarketPair[] };
 type LobbySnapshot = {
   version: number;
   phase: 'open' | 'portfolio-lock';
@@ -80,7 +82,7 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
 function shortWallet(wallet: string): string { return wallet.slice(0, 4) + '…' + wallet.slice(-4); }
 function walletProvider(kind: 'phantom' | 'solflare'): InjectedWallet | undefined {
   if (kind === 'phantom') return window.phantom?.solana || (window.solana?.isPhantom ? window.solana : undefined);
-  return window.solflare?.isSolflare ? window.solflare : undefined;
+  return window.solflare || (window.solana?.isSolflare ? window.solana : undefined);
 }
 
 export default function App() {
@@ -92,12 +94,25 @@ export default function App() {
   const [message, setMessage] = useState('');
   const [pageError, setPageError] = useState('');
   const [draftLineup, setDraftLineup] = useState<string[]>([]);
+  const [market, setMarket] = useState<MarketSnapshot | null>(null);
+  const [marketError, setMarketError] = useState('');
+  const [walletPickerOpen, setWalletPickerOpen] = useState(false);
   const signerRef = useRef<Signer | null>(null);
 
   const ownPlayer = lobby?.players.find(player => player.wallet === wallet);
   const lockedLineup = wallet ? lobby?.lineups[wallet] : undefined;
   const readyCount = lobby?.players.filter(player => player.ready).length ?? 0;
   const activePairs = useMemo(() => lobby?.pairs.filter(pair => pair.status === 'active') || [], [lobby]);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => api<MarketSnapshot>('/api/market').then(data => {
+      if (active) { setMarket(data); setMarketError(''); }
+    }).catch(() => { if (active) setMarketError('Live prices are unavailable. Try again shortly.'); });
+    load();
+    const timer = window.setInterval(load, 20_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     const onPopState = () => setRoute(routeFromPath(window.location.pathname));
@@ -175,6 +190,7 @@ export default function App() {
       const snapshot = await refreshLobby();
       setDraftLineup(readDraft(session.wallet, snapshot));
       setMessage('Wallet connected. Your session is ready.');
+      setWalletPickerOpen(false);
       setPageError('');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Wallet sign-in failed.'); }
     finally { setBusy(false); }
@@ -204,9 +220,6 @@ export default function App() {
     setMessage('Opening WalletConnect. Scan the QR code with your Solana wallet.');
     let adapter: WalletConnectWalletAdapter | null = null;
     try {
-      const [{ WalletAdapterNetwork }, { WalletConnectWalletAdapter }] = await Promise.all([
-        import('@solana/wallet-adapter-base'), import('@walletconnect/solana-adapter'),
-      ]);
       adapter = new WalletConnectWalletAdapter({ network: WalletAdapterNetwork.Mainnet, options: { projectId: walletConnectProjectId } });
       await adapter.connect();
       const address = adapter.publicKey?.toBase58();
@@ -290,7 +303,7 @@ export default function App() {
           {navigation.slice(1).map(item => <a key={item.path} href={item.path} aria-current={route === item.route ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(item.path); }}>{item.label}</a>)}
         </nav>
         <div className="header-account">
-          {wallet ? <><span className="wallet-chip"><span className="wallet-chip__dot" />{shortWallet(wallet)}</span><span className="points-chip">{points ?? '—'} Points</span><Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect</Button></> : <Button className="header-connect" disabled={busy} onClick={() => navigate('/lobby')}>Connect wallet</Button>}
+          {wallet ? <><span className="wallet-chip"><span className="wallet-chip__dot" />{shortWallet(wallet)}</span><span className="points-chip">{points ?? '—'} Points</span><Button tone="quiet" disabled={busy} onClick={disconnect}>Disconnect</Button></> : <Button className="header-connect" disabled={busy} onClick={() => setWalletPickerOpen(true)}>Connect wallet</Button>}
         </div>
       </div>
     </header>
@@ -299,12 +312,14 @@ export default function App() {
       {pageError && <div className="global-alert" role="alert"><strong>Could not load Mingle.</strong><span>{pageError}</span><Button tone="secondary" onClick={() => { setPageError(''); refreshLobby().catch(error => setPageError(error instanceof Error ? error.message : 'Refresh failed.')); }}>Retry</Button></div>}
       {route === 'home' && <HomePage lobby={lobby} readyCount={readyCount} navigate={navigate} />}
       {route === 'lobby' && <LobbyPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} readyCount={readyCount} busy={busy} message={message} connectInjected={connectInjected} connectWalletConnect={connectWalletConnect} onJoin={() => lobbyAction('join')} onReady={ready => lobbyAction('ready', ready)} navigate={navigate} />}
-      {route === 'portfolio' && <PortfolioPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} lockedLineup={lockedLineup} draftLineup={draftLineup} busy={busy} message={message} togglePair={togglePair} lockLineup={lockLineup} navigate={navigate} />}
+      {route === 'portfolio' && <PortfolioPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} lockedLineup={lockedLineup} draftLineup={draftLineup} busy={busy} message={message} market={market} marketError={marketError} togglePair={togglePair} lockLineup={lockLineup} navigate={navigate} onConnect={() => setWalletPickerOpen(true)} />}
       {route === 'match' && <MatchPage lobby={lobby} navigate={navigate} />}
       {route === 'results' && <ResultsPage navigate={navigate} />}
       <span className="sr-only" aria-live="polite">{message}</span>
       <span className="sr-only">Current page: {activePageLabel}</span>
     </main>
+
+    {walletPickerOpen && <div className="wallet-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setWalletPickerOpen(false); }}><div className="wallet-modal" role="dialog" aria-modal="true" aria-labelledby="wallet-modal-title"><button className="wallet-modal__close" type="button" aria-label="Close wallet options" onClick={() => setWalletPickerOpen(false)}>×</button><p className="eyebrow">SOLANA WALLET</p><h2 id="wallet-modal-title">Connect to Mingle</h2><p>Choose a wallet, then sign a message to verify ownership. No tokens move.</p><div className="wallet-options"><Button disabled={busy} onClick={() => connectInjected('phantom')}>Phantom</Button><Button tone="secondary" disabled={busy} onClick={() => connectInjected('solflare')}>Solflare</Button><Button tone="secondary" disabled={busy} onClick={connectWalletConnect}>WalletConnect ↗</Button></div>{message && <p className="inline-feedback" role="status">{message}</p>}</div></div>}
 
     <footer className="site-footer">
       <div className="page-width site-footer__inner"><BrandLogo /><p>Play the market together.</p><span>Free entry · Virtual lineups · Solana wallets</span></div>
@@ -405,7 +420,7 @@ function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connec
   </>;
 }
 
-function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, busy, message, togglePair, lockLineup, navigate }: {
+function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, busy, message, market, marketError, togglePair, lockLineup, navigate, onConnect }: {
   lobby: LobbySnapshot | null;
   wallet: string | null;
   ownPlayer: LobbySnapshot['players'][number] | undefined;
@@ -413,29 +428,37 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
   draftLineup: string[];
   busy: boolean;
   message: string;
+  market: MarketSnapshot | null;
+  marketError: string;
   togglePair: (id: string) => void;
   lockLineup: () => void;
   navigate: (path: string) => void;
+  onConnect: () => void;
 }) {
   const canLock = lobby?.phase === 'portfolio-lock' && Boolean(ownPlayer) && !lockedLineup;
   return <>
-    <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="The card vault." description="Choose five active trading pairs. Every pair has equal value, and your selection is saved with your wallet for this lobby.">
+    <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="Build your market hand." description="Choose five of fifteen live trading pairs you think will perform well. Each pair counts equally in your team's overlap score.">
       <span className="selection-counter">{lockedLineup?.length ?? draftLineup.length}<small> / 5 selected</small></span>
     </PageIntro>
-    <figure className="scene-card scene-card--vault">
-      <img src={vaultArtwork} alt="Five luminous card displays arranged inside a violet and cyan vault" />
-      <div className="scene-card__topline"><span>PORTFOLIO / STRATEGY</span><span>FIVE EQUAL PAIRS</span></div>
-      <figcaption className="scene-card__caption"><strong>Choose your five.</strong><span>Build a virtual lineup. No assets are purchased or held.</span></figcaption>
-    </figure>
-    {!wallet ? <Card><EmptyState title="Connect to build your portfolio" description="Your lineup is saved to your wallet’s lobby entry. Join the lobby before locking it." action={<Button onClick={() => navigate('/lobby')}>Go to lobby <span aria-hidden="true">→</span></Button>} /></Card> : !ownPlayer ? <Card><EmptyState title="Join before choosing pairs" description="Pair selection belongs to the live lobby. Join there first, then return here to build your lineup." action={<Button onClick={() => navigate('/lobby')}>Join the lobby <span aria-hidden="true">→</span></Button>} /></Card> : <>
+    <section className="market-banner"><div><p className="eyebrow">THE MARKET IS MOVING</p><h2>Five calls. One colony.</h2><p>Watch the prices. Pick your pairs. Find players who think like you.</p></div><div className="market-banner__sample" aria-hidden="true"><span>SOL / USDC</span><strong>{market?.pairs.find(pair => pair.id === 'sol-usdc')?.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? '—'}</strong><small>LIVE MARKET</small></div></section>
+    {!wallet && <Card><EmptyState title="Connect to choose your five" description="Explore the live pairs below. Connect a wallet and join the lobby to save your lineup." action={<Button onClick={onConnect}>Connect wallet</Button>} /></Card>}
+    {wallet && !ownPlayer && <Card><EmptyState title="Join before choosing pairs" description="Pair selection belongs to the live lobby. Join there first, then return here to build your lineup." action={<Button onClick={() => navigate('/lobby')}>Join the lobby <span aria-hidden="true">→</span></Button>} /></Card>}
+    <>
       <div className="portfolio-workspace">
         <Card className="pair-library"><div className="card-heading"><div><p className="eyebrow">AVAILABLE PAIRS</p><h2>Choose your five</h2></div>{lockedLineup ? <StatusPill tone="warm">Locked</StatusPill> : <span className="selection-counter">{draftLineup.length}<small> / 5</small></span>}</div>
-          <p className="pair-library__description">Your lineup is virtual. Pair order does not matter, and Mingle does not execute trades.</p>
+          <p className="pair-library__description">Pick five of the fifteen live pairs. Prices update every 20 seconds from CoinGecko. Your lineup is virtual; Mingle does not execute trades.</p>
+          {marketError && <p className="inline-feedback" role="status">{marketError}</p>}
           <div className="pair-grid">{lobby?.pairs.map(pair => {
             const selected = (lockedLineup || draftLineup).includes(pair.id);
             const unavailable = pair.status !== 'active';
-            return <button key={pair.id} type="button" className={'pair-option' + (selected ? ' pair-option--selected' : '') + (unavailable ? ' pair-option--unavailable' : '')} aria-pressed={selected} disabled={Boolean(lockedLineup) || busy || unavailable || (!selected && draftLineup.length >= 5)} onClick={() => togglePair(pair.id)}>
-              <span className="pair-option__symbol" aria-hidden="true">{pair.base.slice(0, 1)}</span><span className="pair-option__name">{pair.displayName}</span><span className="pair-option__state">{unavailable ? 'Unavailable' : selected ? 'Selected' : 'Add'}</span>
+            const quote = market?.pairs.find(item => item.id === pair.id);
+            const price = quote?.price;
+            const priceLabel = price == null ? '—' : price >= 1 ? price.toLocaleString(undefined, { maximumFractionDigits: 4 }) : price.toLocaleString(undefined, { maximumSignificantDigits: 5 });
+            return <button key={pair.id} type="button" className={'pair-option' + (selected ? ' pair-option--selected' : '') + (unavailable ? ' pair-option--unavailable' : '')} aria-pressed={selected} disabled={!ownPlayer || Boolean(lockedLineup) || busy || unavailable || (!selected && draftLineup.length >= 5)} onClick={() => togglePair(pair.id)}>
+              <span className="pair-option__top"><span className="pair-option__symbol" aria-hidden="true">{pair.base.slice(0, 1)}</span><span className="pair-option__state">{unavailable ? 'Unavailable' : selected ? '✓ Selected' : '+ Select'}</span></span>
+              <span className="pair-option__name">{pair.displayName}</span>
+              <span className="pair-option__price">{priceLabel}<small> {pair.quote}</small></span>
+              <span className={'pair-option__change' + ((quote?.change24h ?? 0) < 0 ? ' pair-option__change--down' : '')}>{quote ? `${quote.change24h >= 0 ? '+' : ''}${quote.change24h.toFixed(2)}%` : 'Waiting for price'} <small>24h</small></span>
             </button>;
           })}</div>
           <div className="portfolio-actions"><span>{lockedLineup ? 'This lineup is fixed for the current lobby.' : lobby?.phase === 'portfolio-lock' ? 'You can lock your lineup now.' : 'Pair choices can be prepared now and locked when the lobby opens portfolio setup.'}</span><Button disabled={!canLock || busy || draftLineup.length !== 5} onClick={lockLineup}>{lockedLineup ? 'Portfolio locked' : canLock ? 'Lock portfolio' : 'Waiting for lobby setup'}</Button></div>
@@ -446,7 +469,7 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
           <div className="lineup-total"><span>Selected</span><strong>{lockedLineup?.length ?? draftLineup.length} / 5</strong></div>
         </aside>
       </div>
-    </>}
+    </>
   </>;
 }
 
