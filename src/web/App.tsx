@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FirstRoundPanel } from './FirstRoundPanel.js';
 import { LobbyPanel } from './LobbyPanel.js';
 import {
   AppShell,
@@ -205,6 +206,8 @@ export default function App() {
       </section>
 
       <LobbyPanel />
+
+      <FirstRoundPanel />
 
       <section className="how-section section-pad" id="how-it-works" aria-labelledby="how-title">
         <div className="page-width">
