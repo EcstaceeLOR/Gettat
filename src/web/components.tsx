@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import logoUrl from '../../docs/design/gettat-logo.svg?url';
 
 export type PairPreview = {
@@ -53,6 +53,35 @@ export function BrandLogo({ className = '' }: { className?: string }) {
   return <img className={`brand-logo ${className}`.trim()} src={logoUrl} alt="Gettat!!!" />;
 }
 
+export function SoundToggle() {
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    setEnabled(window.localStorage.getItem('gettat-sound') === 'on');
+  }, []);
+
+  function toggle() {
+    const next = !enabled;
+    setEnabled(next);
+    window.localStorage.setItem('gettat-sound', next ? 'on' : 'off');
+    if (!next || !window.AudioContext) return;
+    const context = new window.AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = 520;
+    gain.gain.setValueAtTime(0.04, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.12);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.12);
+    oscillator.addEventListener('ended', () => { void context.close(); }, { once: true });
+  }
+
+  return <button className="sound-toggle" type="button" aria-pressed={enabled} aria-label={`${enabled ? 'Disable' : 'Enable'} demo sound`} onClick={toggle}>
+    <span aria-hidden="true">{enabled ? '◖)))' : '◖·)'}</span> {enabled ? 'Sound on' : 'Sound off'}
+  </button>;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const stageLabel = (import.meta.env.VITE_APP_STAGE || 'interface-preview').replaceAll('-', ' ');
   return (
@@ -67,7 +96,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <a href="#interface">Interface</a>
             <a href="#moments">The moments</a>
           </nav>
-          <span className="header-status"><span className="status-dot" /> {stageLabel}</span>
+          <div className="site-header__tools">
+            <SoundToggle />
+            <span className="header-status"><span className="status-dot" /> {stageLabel}</span>
+          </div>
         </div>
       </header>
       <main id="main-content">{children}</main>

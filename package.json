@@ -13,6 +13,7 @@
     "lint": "biome lint src/web server vite.config.ts",
     "test": "npm run build:rules && node --test rules-dist/tests/*.test.js",
     "test:e2e": "npm run build:rules && node --test rules-dist/tests/e2e.test.js",
+    "demo:seed": "node scripts/seed-demo.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "start": "node rules-dist/server/index.js"
   },

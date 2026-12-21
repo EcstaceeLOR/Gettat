@@ -1,0 +1,17 @@
+{
+  "version": 0,
+  "phase": "portfolio-lock",
+  "players": [
+    { "wallet": "DemoPlayer111111111111111111111111111111111", "ready": true, "joinedAtMs": 1700000000000, "depositSignature": "demo-deposit-01" },
+    { "wallet": "DemoPlayer222222222222222222222222222222222", "ready": true, "joinedAtMs": 1700000001000, "depositSignature": "demo-deposit-02" },
+    { "wallet": "DemoPlayer333333333333333333333333333333333", "ready": true, "joinedAtMs": 1700000002000, "depositSignature": "demo-deposit-03" },
+    { "wallet": "DemoPlayer444444444444444444444444444444444", "ready": true, "joinedAtMs": 1700000003000, "depositSignature": "demo-deposit-04" },
+    { "wallet": "DemoPlayer555555555555555555555555555555555", "ready": true, "joinedAtMs": 1700000004000, "depositSignature": "demo-deposit-05" },
+    { "wallet": "DemoPlayer666666666666666666666666666666666", "ready": true, "joinedAtMs": 1700000005000, "depositSignature": "demo-deposit-06" }
+  ],
+  "eliminatedWallets": [],
+  "usedDepositSignatures": ["demo-deposit-01", "demo-deposit-02", "demo-deposit-03", "demo-deposit-04", "demo-deposit-05", "demo-deposit-06"],
+  "lineups": {},
+  "startPriceSnapshot": null,
+  "endPriceSnapshot": null
+}
