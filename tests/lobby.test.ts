@@ -9,8 +9,16 @@ import { createAppServer } from '../server/http.js';
 import { LobbyStore } from '../server/lobby.js';
 import { baseUnits, stakeConfigFromEnv, verifyDeposit, StakeError } from '../server/stake.js';
 import { PAIR_CATALOG, validateCanonicalLineup } from '../src/game/pairs.js';
+import type { PriceOracle } from '../src/game/prices.js';
 
 const testStake = stakeConfigFromEnv({ GETTAT_ESCROW_WALLET: '11111111111111111111111111111111' });
+const testOracle: PriceOracle = {
+  snapshot: async (pairIds, capturedAtMs) => ({
+    capturedAtMs, source: 'test-oracle', records: Object.fromEntries(pairIds.map(pairId => [pairId, {
+      pairId, price: '1', source: 'test-oracle', observedAtMs: capturedAtMs, precision: 6,
+    }])),
+  }),
+};
 
 test('stake amounts convert exactly to token base units', () => {
   assert.equal(baseUnits('1', 6), 1_000_000n);
@@ -51,7 +59,7 @@ async function temporaryLobby(): Promise<{ store: LobbyStore; file: string; clea
   await mkdir('data', { recursive: true });
   const dir = await mkdtemp(resolve('data/test-lobby-'));
   const file = resolve(dir, 'lobby.json');
-  return { store: await LobbyStore.open(file, 11, 6, testStake), file, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  return { store: await LobbyStore.open(file, 11, 6, testStake, testOracle), file, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
 test('join, readiness, lock, eliminated actions and persistence are authoritative', async () => {
@@ -72,7 +80,7 @@ test('join, readiness, lock, eliminated actions and persistence are authoritativ
     await assert.rejects(() => store.setReady('wallet1', false, snapshot.version), { code: 'LOBBY_LOCKED' });
     unsubscribe();
     assert.equal(seen.at(-1), snapshot.version);
-    const reopened = await LobbyStore.open(file, 11, 6, testStake);
+    const reopened = await LobbyStore.open(file, 11, 6, testStake, testOracle);
     assert.deepEqual(reopened.snapshot().players, snapshot.players);
     assert.deepEqual(reopened.snapshot().eliminatedWallets, ['wallet1']);
   } finally { await cleanup(); }
@@ -103,7 +111,12 @@ test('five-pair lineup locks are authoritative, immutable and persistent', async
     assert.deepEqual(snapshot.lineups['lineup-wallet-1'], ['sol-usdc', 'sol-usdt', 'btc-usdc', 'eth-usdc', 'jup-sol']);
     await assert.rejects(() => store.lockLineup('lineup-wallet-1', draft, snapshot.version), { code: 'LINEUP_LOCKED' });
     await assert.rejects(() => store.lockLineup('lineup-wallet-2', ['sol-usdc', 'sol-usdt'], snapshot.version), { code: 'INVALID_LINEUP' });
-    const reopened = await LobbyStore.open(file, 11, 6, testStake);
+    for (let index = 2; index <= 6; index++) snapshot = await store.lockLineup(`lineup-wallet-${index}`, draft, snapshot.version);
+    assert.equal(snapshot.startPriceSnapshot?.source, 'test-oracle');
+    snapshot = await store.captureEndPrices(snapshot.version, 2000);
+    assert.equal(snapshot.endPriceSnapshot?.source, 'test-oracle');
+    await assert.rejects(() => store.captureEndPrices(snapshot.version, 3000), { code: 'PRICE_LOCKED' });
+    const reopened = await LobbyStore.open(file, 11, 6, testStake, testOracle);
     assert.deepEqual(reopened.snapshot().lineups['lineup-wallet-1'], snapshot.lineups['lineup-wallet-1']);
   } finally { await cleanup(); }
 });

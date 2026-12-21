@@ -5,6 +5,7 @@ import { WalletAuth } from './auth.js';
 import { createAppServer } from './http.js';
 import { LobbyStore } from './lobby.js';
 import { stakeConfigFromEnv, verifyDeposit } from './stake.js';
+import { CoinGeckoPriceOracle } from './prices.js';
 
 loadEnv({ path: '.env.local', quiet: true });
 
@@ -13,7 +14,8 @@ const testUsdcMint = process.env.TEST_USDC_MINT || '4zMMC9srt5Ri5X14GAgXhaHii3Gn
 const connection = new Connection(rpcUrl, 'confirmed');
 const mint = new PublicKey(testUsdcMint);
 const stake = stakeConfigFromEnv();
-const lobby = await LobbyStore.open(resolve(process.env.LOBBY_DATA_PATH || 'data/lobby.json'), 11, 6, stake);
+const priceOracle = new CoinGeckoPriceOracle(process.env.PRICE_SOURCE_URL);
+const lobby = await LobbyStore.open(resolve(process.env.LOBBY_DATA_PATH || 'data/lobby.json'), 11, 6, stake, priceOracle);
 const auth = new WalletAuth();
 
 const server = createAppServer({
