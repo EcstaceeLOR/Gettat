@@ -93,12 +93,13 @@ npm ci
 npm run dev
 ```
 
-The development UI runs at `http://localhost:5173/` with its API at `http://localhost:3001/`. For a production bundle and checks:
+The development UI runs at `http://localhost:5173/` with its API at `http://localhost:3001/`. The deterministic full-match harness is documented in [e2e.md](docs/e2e.md) and can be run with `npm run test:e2e`; it uses an injected VRF transport and local escrow state, so it does not require manual database edits or spend tokens. For a production bundle and checks:
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
+npm run test:e2e
 npm run build
 npm start
 ```
