@@ -82,6 +82,7 @@ out
 .nuxt
 dist
 rules-dist/
+data/
 .output
 
 # NitroJS

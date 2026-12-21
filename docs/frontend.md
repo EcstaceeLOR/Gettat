@@ -1,6 +1,6 @@
 # Frontend foundation
 
-The Vite + React app under [`src/web/`](../src/web/) is a responsive **interface preview**. It establishes the approved light-mode visual system and reusable components before wallet, pair catalog, multiplayer, VRF, and payout integrations land. The page deliberately labels its arena and market data as samples. Selecting pairs changes local React state only; it does not lock a portfolio or submit a transaction.
+The Vite + React app under [`src/web/`](../src/web/) has a live wallet-authenticated demo lobby and a responsive **interface preview**. The arena and market data are labeled as samples. Selecting pairs changes local React state only; it does not lock a portfolio or submit a transaction. Wallet and roster details are described in the [lobby guide](lobby.md).
 
 ## Components
 
@@ -28,6 +28,6 @@ npm test
 npm run build
 ```
 
-`npm run build` emits a static site to `dist/`, suitable for a static host. The match rules test output uses `rules-dist/` so it cannot overwrite the web bundle.
+`npm run build` emits a site to `dist/` and a Node API to `rules-dist/`. Use `npm start` to serve both from one origin. The match rules test output uses `rules-dist/` so it cannot overwrite the web bundle.
 
-The first integration step is [issue #3](https://github.com/EcstaceeLOR/Gettat/issues/3) for wallets and lobby state, followed by [issue #4](https://github.com/EcstaceeLOR/Gettat/issues/4) for real lineup data. MagicBlock VRF and Ephemeral Rollups are tracked in [#6](https://github.com/EcstaceeLOR/Gettat/issues/6) and [#8](https://github.com/EcstaceeLOR/Gettat/issues/8).
+The next integration is [issue #4](https://github.com/EcstaceeLOR/Gettat/issues/4) for real lineup data. MagicBlock VRF and Ephemeral Rollups are tracked in [#6](https://github.com/EcstaceeLOR/Gettat/issues/6) and [#8](https://github.com/EcstaceeLOR/Gettat/issues/8). Production payout and refund settlement remain in [#7](https://github.com/EcstaceeLOR/Gettat/issues/7).
