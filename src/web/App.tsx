@@ -342,7 +342,7 @@ function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null
     <section className="home-hero">
       <div className="home-hero__intro">
         <p className="eyebrow">A SOCIAL MARKET GAME ON SOLANA</p>
-        <h1>Enter the <em>arena.</em></h1>
+        <h1>Mingle.<em>Play the market together.</em></h1>
         <p className="home-hero__description">Build a virtual lineup of five trading pairs, then meet other players in a two-round team game. Your wallet is for identity; joining is free.</p>
       </div>
       <div className="home-arena-grid">
@@ -365,14 +365,16 @@ function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null
     </section>
 
     <section className="home-how" aria-labelledby="how-title">
-      <div className="section-heading"><div><p className="eyebrow">HOW MINGLE WORKS</p><h2 id="how-title">A market game made for groups.</h2></div><p>Each player builds a virtual portfolio. Teams that share more of the same pairs rank higher.</p></div>
-      <div className="steps-grid">
-        <article className="step-card"><span className="step-card__number">01</span><h3>Join the lobby</h3><p>Connect a Solana wallet to sign in. The lobby shows who is waiting and who is ready.</p><a href="/lobby" onClick={event => { event.preventDefault(); navigate('/lobby'); }}>Open lobby <span aria-hidden="true">↗</span></a></article>
-        <article className="step-card"><span className="step-card__number">02</span><h3>Choose five pairs</h3><p>Make a virtual, equal-weight lineup from the available trading pairs. Nothing is purchased.</p><a href="/portfolio" onClick={event => { event.preventDefault(); navigate('/portfolio'); }}>Open portfolio <span aria-hidden="true">↗</span></a></article>
-        <article className="step-card"><span className="step-card__number">03</span><h3>Meet your match</h3><p>Regroup with other players across two rounds. Shared pairs decide which team ranks first.</p><a href="/match" onClick={event => { event.preventDefault(); navigate('/match'); }}>Match status <span aria-hidden="true">↗</span></a></article>
+      <div className="section-heading home-how__heading"><div><p className="eyebrow">THE GAME IN 60 SECONDS</p><h2 id="how-title">Pick your market. Find your people. Survive the rounds.</h2></div><p>Mingle turns your market instincts into a social elimination game. You are not buying assets — you are building a lineup and finding the players who see the market like you do.</p></div>
+      <div className="game-flow" aria-label="How a Mingle match works">
+        <article className="flow-step flow-step--start"><div className="flow-step__top"><span className="step-card__number">01</span><span className="flow-step__tag">START HERE</span></div><h3>Connect &amp; enter</h3><p>Connect a Solana wallet to prove it is you. You receive 1,000 virtual Mingle Points; a match uses 100 Points when play begins.</p><a href="/lobby" onClick={event => { event.preventDefault(); navigate('/lobby'); }}>Join the lobby <span aria-hidden="true">↗</span></a></article>
+        <article className="flow-step"><div className="flow-step__top"><span className="step-card__number">02</span><span className="flow-step__tag">YOUR STRATEGY</span></div><h3>Build your five</h3><p>Choose five pairs from the live market board. Every pair has equal weight, so your edge comes from the calls you make — not how much you spend.</p><a href="/portfolio" onClick={event => { event.preventDefault(); navigate('/portfolio'); }}>See the pairs <span aria-hidden="true">↗</span></a></article>
+        <article className="flow-step"><div className="flow-step__top"><span className="step-card__number">03</span><span className="flow-step__tag">ROUND ONE</span></div><h3>Find a room</h3><p>Mingle calls a group size: 2, 3, or 4. Choose a room before the timer ends. Room sizes stay hidden, so speed cannot decide who survives.</p></article>
+        <article className="flow-step"><div className="flow-step__top"><span className="step-card__number">04</span><span className="flow-step__tag">ROUND TWO</span></div><h3>Regroup &amp; survive</h3><p>Survivors get a fresh call and choose again. Overcrowded rooms use a fair lottery; rooms that do not fill are eliminated.</p></article>
+        <article className="flow-step flow-step--win"><div className="flow-step__top"><span className="step-card__number">05</span><span className="flow-step__tag">THE PAYOFF</span></div><h3>Shared conviction wins</h3><p>The team with the strongest pair overlap wins. The winner pool is shared by the winning players, with each share weighted by portfolio performance.</p><a href="/match" onClick={event => { event.preventDefault(); navigate('/match'); }}>See match status <span aria-hidden="true">↗</span></a></article>
       </div>
+      <div className="home-note"><span className="home-note__icon" aria-hidden="true">◎</span><div><strong>It is free to learn, simple to play, and fully virtual.</strong><p>Your wallet is only your identity. No tokens are transferred, no assets are purchased, and every room lottery uses one fair entry per player.</p></div><a href="/results" onClick={event => { event.preventDefault(); navigate('/results'); }}>See the scoreboard <span aria-hidden="true">→</span></a></div>
     </section>
-    <section className="home-note"><span className="home-note__icon" aria-hidden="true">◎</span><div><strong>1,000 Mingle Points when you connect.</strong><p>Each game costs 100 Points once play opens. Points are virtual: you do not deposit tokens or buy portfolio assets.</p></div><a href="/results" onClick={event => { event.preventDefault(); navigate('/results'); }}>View results <span aria-hidden="true">→</span></a></section>
   </>;
 }
 
