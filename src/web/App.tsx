@@ -407,7 +407,7 @@ function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connec
         {wallet ? <>
           <div className="account-card__identity"><span className="account-card__avatar"><PlayerAvatar wallet={wallet} current /></span><div><strong>{shortWallet(wallet)}</strong><small>Connected wallet</small></div></div>
           <p className="account-card__copy">Your wallet confirms your identity. Signing in never moves tokens or purchases portfolio assets.</p>
-          {!ownPlayer && <Button disabled={busy || !lobby || locked || lobby.players.length >= lobby.capacity} onClick={onJoin}>{locked ? 'Lobby is locked' : 'Join lobby for free'}</Button>}
+          {!ownPlayer && <Button disabled={busy || !lobby || locked || lobby.players.length >= lobby.capacity} onClick={onJoin}>{locked ? 'Lobby is locked' : lobby && lobby.players.length >= lobby.capacity ? 'Lobby is full' : 'Join lobby for free'}</Button>}
           {ownPlayer && <div className="ready-control"><span className="ready-control__label">Your status</span><StatusPill tone={ownPlayer.ready ? 'good' : 'neutral'}>{ownPlayer.ready ? 'Ready' : 'Waiting'}</StatusPill><Button tone="secondary" disabled={busy || locked} onClick={() => onReady(!ownPlayer.ready)}>{ownPlayer.ready ? 'Cancel ready' : 'I’m ready'}</Button></div>}
           {ownPlayer && locked && <Button onClick={() => navigate('/portfolio')}>Choose your five pairs <span aria-hidden="true">→</span></Button>}
         </> : <>
