@@ -161,6 +161,7 @@ async function resolveRound(match: Row, roundNumber: 1 | 2, requestRows: Row[]):
   const matchId = String(match.id);
   const roundRows = await db(`mingle_match_rounds?match_id=eq.${encodeURIComponent(matchId)}&round=eq.${roundNumber}&select=*`) as Row[];
   const round = roundRows[0]; if (!round) throw new HttpError('MATCH_STATE_ERROR', 500, 'Round state is missing');
+  if (round.closed_at) return (await activeMatch()) || match;
   const eligible = (Array.isArray(round.eligible_wallets) ? round.eligible_wallets : []).map(String);
   const calledSize = Number(round.called_size) as GroupSize;
   const choices = requestRows.map(request => ({ player: String(request.wallet), roomId: String(request.room_id) })).sort((a, b) => a.player.localeCompare(b.player));
@@ -193,7 +194,7 @@ async function resolveRound(match: Row, roundNumber: 1 | 2, requestRows: Row[]):
     // Round 2 can legitimately have one complete final room (for example,
     // three survivors after a size-3 lottery can form one size-2 room).
     const secondSize = chooseSize(survivors.length, calledSize, 1);
-    await db('mingle_match_rounds', { method: 'POST', body: JSON.stringify({ match_id: matchId, round: 2, called_size: secondSize, eligible_wallets: survivors }) });
+    await db('mingle_match_rounds', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ match_id: matchId, round: 2, called_size: secondSize, eligible_wallets: survivors }) });
     await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'round-2', round: 2, called_size: secondSize, eligible_wallets: survivors, deadline_ms: Date.now() + 180_000, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
   } else {
     const candidates = rooms.filter(room => room.survivors.length === calledSize);
