@@ -448,6 +448,26 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
   onConnect: () => void;
 }) {
   const canLock = lobby?.phase === 'portfolio-lock' && Boolean(ownPlayer) && !lockedLineup;
+  const lobbyFull = Boolean(lobby && lobby.players.length >= lobby.capacity);
+  const lockButtonLabel = lockedLineup
+    ? 'Portfolio locked'
+    : canLock
+      ? 'Lock portfolio'
+      : !ownPlayer
+        ? 'Join lobby to unlock'
+        : lobby?.phase === 'portfolio-lock'
+          ? draftLineup.length === 5 ? 'Lock portfolio' : `Choose ${5 - draftLineup.length} more pair${5 - draftLineup.length === 1 ? '' : 's'}`
+          : lobbyFull ? 'Waiting for players to ready up' : 'Waiting for lobby to fill';
+  const waitingHint = !lobby
+    ? 'Loading the live lobby status.'
+    : lobbyFull
+      ? 'The lobby is full. Once everyone is ready, pair locking opens.'
+      : `Waiting for ${Math.max(0, lobby.capacity - lobby.players.length)} more player${Math.max(0, lobby.capacity - lobby.players.length) === 1 ? '' : 's'}.`;
+  const lockButtonHint = lockedLineup
+    ? 'Your five pairs are fixed for this match.'
+    : lobby?.phase === 'portfolio-lock'
+      ? 'The portfolio window is open. Lock five pairs to enter the match.'
+      : waitingHint;
   return <>
     <PageIntro eyebrow="PORTFOLIO / FIVE VIRTUAL PAIRS" title="Build your market hand." description="Choose five of fifteen live trading pairs you think will perform well. Each pair counts equally in your team's overlap score.">
       <span className="selection-counter">{lockedLineup?.length ?? draftLineup.length}<small> / 5 selected</small></span>
@@ -473,7 +493,7 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
               <span className={'pair-option__change' + ((quote?.change24h ?? 0) < 0 ? ' pair-option__change--down' : '')}>{quote ? `${quote.change24h >= 0 ? '+' : ''}${quote.change24h.toFixed(2)}%` : 'Waiting for price'} <small>24h</small></span>
             </button>;
           })}</div>
-          <div className="portfolio-actions"><span>{lockedLineup ? 'This lineup is fixed for the current lobby.' : lobby?.phase === 'portfolio-lock' ? 'You can lock your lineup now.' : 'Pair choices can be prepared now and locked when the lobby opens portfolio setup.'}</span><Button disabled={!canLock || busy || draftLineup.length !== 5} onClick={lockLineup}>{lockedLineup ? 'Portfolio locked' : canLock ? 'Lock portfolio' : 'Waiting for lobby setup'}</Button></div>
+          <div className="portfolio-actions"><span>{lockButtonHint}</span><Button disabled={!canLock || busy || draftLineup.length !== 5} onClick={lockLineup}>{lockButtonLabel}</Button></div>
           {message && <p className="inline-feedback" role="status">{message}</p>}
         </Card>
         <aside className="lineup-card card"><p className="eyebrow">YOUR LINEUP</p><h2>{lockedLineup ? 'Portfolio locked' : 'Five choices'}</h2><p className="lineup-card__copy">Shared pairs are compared between teammates. Every shared pair counts equally.</p>
