@@ -85,6 +85,16 @@ function walletProvider(kind: 'phantom' | 'solflare'): InjectedWallet | undefine
   return window.solflare || (window.solana?.isSolflare ? window.solana : undefined);
 }
 
+function addressFromWallet(value: unknown): string | undefined {
+  if (value && typeof value === 'object' && 'toBase58' in value && typeof (value as { toBase58?: unknown }).toBase58 === 'function') {
+    return (value as { toBase58(): string }).toBase58();
+  }
+  if (value && typeof value === 'object' && 'publicKey' in value) {
+    return addressFromWallet((value as { publicKey?: unknown }).publicKey);
+  }
+  return undefined;
+}
+
 export default function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname));
   const [wallet, setWallet] = useState<string | null>(null);
@@ -203,8 +213,8 @@ export default function App() {
     if (!provider.signMessage) { setMessage(name + ' does not support signing a login message in this browser.'); return; }
     setBusy(true);
     try {
-      await provider.connect();
-      const address = provider.publicKey?.toBase58();
+      const connection = await provider.connect();
+      const address = addressFromWallet(provider.publicKey) || addressFromWallet(connection);
       if (!address) throw new Error(name + ' did not return a wallet address.');
       await signIn(address, provider);
     } catch (error) { setMessage(error instanceof Error ? error.message : name + ' connection was declined.'); }
@@ -220,7 +230,7 @@ export default function App() {
     setMessage('Opening WalletConnect. Scan the QR code with your Solana wallet.');
     let adapter: WalletConnectWalletAdapter | null = null;
     try {
-      adapter = new WalletConnectWalletAdapter({ network: WalletAdapterNetwork.Mainnet, options: { projectId: walletConnectProjectId } });
+      adapter = new WalletConnectWalletAdapter({ network: WalletAdapterNetwork.Devnet, options: { projectId: walletConnectProjectId } });
       await adapter.connect();
       const address = adapter.publicKey?.toBase58();
       if (!address) throw new Error('WalletConnect did not return a Solana address.');
