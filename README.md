@@ -1,51 +1,145 @@
 # Mingle
 
-Mingle is a social market game on Solana. Players choose five virtual trading pairs and form teams in two rounds. A team's score is based on the trading pairs its members share; every shared pair has equal value. Each wallet receives 1,000 virtual Mingle Points, and each game costs 100 Points. Players do not buy the selected assets or wager tokens.
+**Mingle — play the market together.**
 
-## Product status
+Mingle is a multiplayer social market game on Solana. Players build a virtual portfolio of five live trading pairs, then survive two timed rounds by finding other players whose market view overlaps with theirs.
 
-The current app has working multi-page wallet sign-in, a Supabase-backed live lobby, a one-time 1,000 Point grant per wallet, ready status, and virtual portfolio selection and locking. The **100 Point game stake, live match coordinator, MagicBlock VRF call flow, and persisted match results are not connected yet**. The Match and Results pages report their current state without substituting sample players, simulated rounds, or invented proof records.
+The selected pairs are not purchased, transferred, or held. A connected wallet is used to identify a player and sign a login message. Every player receives virtual Mingle Points; the current game entry is 100 Points.
 
-Wallet sign-in supports Phantom and Solflare browser extensions. WalletConnect is wired into the app, and requires a public WalletConnect Cloud Project ID to open mobile wallet sessions.
+## How a match works
 
-## Run locally
+1. **Connect and join the lobby.** A Solana wallet signs a message to create a session. No transaction or token transfer is requested.
+2. **Choose five pairs.** Select five active pairs from the live market board. Every selected pair has equal weight.
+3. **Enter the match.** Your locked lineup is copied into the live match. A match opens when the lobby minimum is reached (currently six players).
+4. **Round 1 — find a room.** Mingle calls a group size of 2, 3, or 4. Each eligible player commits to one room before the deadline. Room occupancy is hidden while choices are open.
+5. **Door resolution.** Exact-size rooms advance everyone. Underfilled rooms eliminate everyone in them. Overcrowded rooms run a one-entry-per-player lottery and select exactly the called size. Players who do not choose a room are eliminated.
+6. **Round 2 — regroup.** Survivors receive a fresh, different feasible group-size call and choose again under the same rules.
+7. **Winner and payout.** Complete final rooms are ranked by pair overlap. The winning room receives the 100-Point-per-player pool, split evenly with any remainder assigned deterministically.
+
+The coordinator freezes the request set before resolving a round, so network speed and button timing do not decide an overcrowded room.
+
+## Live deployment
+
+- Frontend: [mingle-sol.vercel.app](https://mingle-sol.vercel.app)
+- API: `https://qldhoimqdxwuaylvvlmz.supabase.co/functions/v1/gettat-api`
+- Database: Supabase project `qldhoimqdxwuaylvvlmz`
+
+The production API currently provides wallet sessions, the live lobby, locked lineups, Points staking/refunds, live match entry, hidden room requests, two-round resolution, and persisted match results.
+
+### Randomness status
+
+The live coordinator currently uses a server-generated randomness fallback to resolve the door lottery. The MagicBlock VRF callback program and Ephemeral Rollup transport are scaffolded in this repository but are **not yet enabled in production**. Do not describe the current production lottery as MagicBlock-verifiable until the callback program is deployed and its request/callback evidence is persisted.
+
+## Product routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Product overview and live lobby status |
+| `/lobby` | Connect a wallet, join, mark ready, and view the roster |
+| `/portfolio` | View live pairs, select five, and lock the lineup |
+| `/match` | Enter the live match, see the current call, and commit to a room |
+| `/results` | View completed-match state when a result is available |
+
+## Wallets and authentication
+
+Phantom and Solflare browser wallets are supported. WalletConnect supports QR/mobile sessions when a WalletConnect Cloud Project ID is configured.
+
+The authentication flow is:
+
+1. The client requests a short-lived challenge from `/api/challenge`.
+2. The wallet signs the challenge message.
+3. The API verifies the Ed25519 signature and issues a short-lived bearer session.
+4. The session authorizes lobby, portfolio, match, and Points operations.
+
+Signing in never transfers SOL, USDC, or any selected asset.
+
+## Local development
+
+Requirements: Node.js 20+ and npm.
 
 ```sh
+git clone https://github.com/EcstaceeLOR/Mingle.git
+cd Mingle
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 
-Vite serves the app and proxies `/api` to the local API server when `VITE_API_BASE_URL` is set to an empty string. Hosted builds default to the existing Supabase Edge Function URL; set `VITE_API_BASE_URL` to override it.
+The Vite frontend runs on its normal development port and proxies `/api` to the local Node server on port `3001`. To use the hosted Supabase API from a local frontend, set:
 
-## Frontend configuration
+```text
+VITE_API_BASE_URL=https://qldhoimqdxwuaylvvlmz.supabase.co/functions/v1/gettat-api
+```
 
-| Variable | Purpose |
-| --- | --- |
-| `VITE_API_BASE_URL` | Supabase Edge Function URL; defaults to the Mingle project function. |
-| `VITE_WALLETCONNECT_PROJECT_ID` | Public WalletConnect Cloud Project ID, required for WalletConnect mobile sessions. |
+For a local API, leave `VITE_API_BASE_URL` empty. The local server uses `data/lobby.json` and the read-only price oracle settings in `.env.example`.
 
-Do not place service role keys or other server secrets in `VITE_` variables.
+## Environment variables
 
-## Main paths
+| Variable | Required | Description |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | No | API base URL. Production defaults to the hosted Supabase function; empty uses the Vite proxy. |
+| `VITE_WALLETCONNECT_PROJECT_ID` | For WalletConnect | Public Reown/WalletConnect Cloud Project ID for QR/mobile sessions. |
+| `SOLANA_RPC_URL` | Local API only | Solana RPC endpoint; defaults to Devnet. |
+| `TEST_USDC_MINT` | Local API only | Read-only Devnet test-USDC mint used by the local balance adapter. |
+| `LOBBY_DATA_PATH` | Local API only | Local lobby JSON path; defaults to `data/lobby.json`. |
+| `PRICE_SOURCE_URL` | Local API only | CoinGecko-compatible read-only price endpoint. |
 
-- `/` — Mingle home and live lobby status
-- `/lobby` — wallet sign-in, free entry, live roster, and ready status
-- `/portfolio` — choose five equal-weight virtual pairs and lock the lineup
-- `/match` — current lobby and match status
-- `/results` — completed match history when available
+Never expose `SUPABASE_SERVICE_ROLE_KEY`, wallet private keys, or other server secrets in a `VITE_` variable. Supabase service credentials belong only in Edge Function secrets.
 
-## Backend
+## API surface
 
-The hosted API is the Supabase Edge Function currently served at `/functions/v1/gettat-api`. The deployed function uses custom wallet-signature sessions and the Supabase service role; the service role key must remain server-side. The Supabase project currently contains the free-entry lobby tables and wallet session tables.
+The Supabase Edge Function exposes these main endpoints:
 
-The MagicBlock VRF and Ephemeral Rollup source files in `programs/` are not deployed match infrastructure. See [VRF status](docs/vrf.md) and [rollup status](docs/rollups.md) before claiming an on-chain match is live.
+```text
+GET  /api/health
+GET  /api/me
+GET  /api/pairs
+GET  /api/market
+GET  /api/lobby
+GET  /api/lobby/events
+POST /api/lobby/join
+POST /api/lobby/ready
+POST /api/lobby/lineup
+GET  /api/match/current
+POST /api/match/enter
+POST /api/match/room
+POST /api/logout
+```
 
-## Documentation
+Match endpoints require the wallet session bearer token. `POST /api/match/room` accepts one room ID per wallet and uses an idempotent database key, so repeated submissions cannot create multiple lottery entries for one player.
 
-- [Lobby data and API](docs/lobby.md)
-- [Portfolio and overlap rules](docs/strategy.md)
-- [MagicBlock VRF status](docs/vrf.md)
-- [Ephemeral Rollup status](docs/rollups.md)
-- [Deployment notes](docs/deployment.md)
+## Verification
 
-The old repository name may still appear in GitHub URLs and internal program identifiers until the repository is renamed. User-facing product copy is Mingle.
+Run the production build and deterministic rules tests with:
+
+```sh
+npm run build
+npm test
+npm run test:e2e
+npm run lint
+```
+
+The rules tests cover lineup validation, feasible group sizes, room underfill/overfill behavior, lottery selection, overlap scoring, Points conservation, and adversarial deadline cases. They are deterministic and do not claim that the MagicBlock program is deployed.
+
+## Repository map
+
+```text
+src/web/                    React frontend and visual system
+src/game/                   Deterministic game rules and coordinator models
+server/                     Local Node API and local lobby implementation
+supabase/functions/         Production Edge Function
+supabase/migrations/        Database schema and Points/match RPCs
+programs/                   MagicBlock/Anchor development scaffolds
+tests/                      Unit, integration, and end-to-end rules tests
+docs/                       Detailed design and deployment notes
+```
+
+## Deployment notes
+
+The frontend is deployed from `main` through Vercel. The production API is deployed as the `gettat-api` Supabase Edge Function with JWT verification disabled at the platform layer because the function performs its own wallet-session verification. Database access is restricted to the server-side service role; browser clients never receive that key.
+
+Before enabling MagicBlock VRF or Ephemeral Rollups, deploy and verify the Mingle callback program, configure a deployment-capable Devnet RPC, and persist request, callback, proof, randomness, and committed room-state evidence for every round.
+
+## License
+
+See [LICENSE](LICENSE).
