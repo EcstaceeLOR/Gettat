@@ -130,6 +130,10 @@ async function activeMatch(): Promise<Row | null> {
   const rows = await db('mingle_matches?phase=in.(entry,round-1,round-2)&order=created_at.desc&limit=1') as Row[];
   return rows[0] || null;
 }
+async function latestMatch(): Promise<Row | null> {
+  const rows = await db('mingle_matches?order=created_at.desc&limit=1') as Row[];
+  return rows[0] || null;
+}
 async function matchSnapshot(match: Row | null, wallet?: string): Promise<Row> {
   if (!match) return { match: null, requests: [], rooms: [], entrants: [], myRequest: null };
   const matchId = String(match.id);
@@ -266,7 +270,7 @@ async function handle(request: Request): Promise<Response> {
   if (path === '/api/logout' && request.method === 'POST') { const token = tokenFrom(request); if (token) await db(`wallet_sessions?token_hash=eq.${encodeURIComponent(await hash(token))}`, { method: 'DELETE' }); return json({ wallet: null }); }
   if (path === '/api/match/current' && request.method === 'GET') {
     const wallet = tokenFrom(request) ? await requireWallet(request) : undefined;
-    const match = await advanceMatch();
+    const match = await advanceMatch() || await latestMatch();
     return json(await matchSnapshot(match, wallet));
   }
   if (path === '/api/match/enter' && request.method === 'POST') {
