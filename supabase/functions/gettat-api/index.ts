@@ -107,6 +107,113 @@ async function pointsFor(wallet: string): Promise<number> {
   return Number(rows[0]?.balance);
 }
 function catalog() { return PAIRS.map(([id, displayName, base, quote, status]) => ({ id, displayName, base, quote, status, ...(status === 'unavailable' ? { unavailableReason: 'Live pricing is not available for this pair' } : {}) })); }
+const GROUP_SIZES = [2, 3, 4] as const;
+type GroupSize = typeof GROUP_SIZES[number];
+async function digestHex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+function feasibleSizes(count: number, previous?: number): GroupSize[] {
+  return GROUP_SIZES.filter(size => {
+    if (size === previous || Math.floor(count / size) < 2) return false;
+    const survivors = Math.floor(count / size) * size;
+    return GROUP_SIZES.some(next => next !== size && Math.floor(survivors / next) >= 2);
+  });
+}
+function chooseSize(count: number, previous?: number): GroupSize {
+  const sizes = feasibleSizes(count, previous);
+  if (!sizes.length) throw new HttpError('NO_FEASIBLE_CALL', 409, 'There is no feasible room size for this roster');
+  const bytes = new Uint8Array(1); crypto.getRandomValues(bytes);
+  return sizes[bytes[0]! % sizes.length]!;
+}
+async function activeMatch(): Promise<Row | null> {
+  const rows = await db('mingle_matches?phase=in.(entry,round-1,round-2)&order=created_at.desc&limit=1') as Row[];
+  return rows[0] || null;
+}
+async function matchSnapshot(match: Row | null, wallet?: string): Promise<Row> {
+  if (!match) return { match: null, requests: [], rooms: [], entrants: [], myRequest: null };
+  const matchId = String(match.id);
+  const [players, rounds, requests, result] = await Promise.all([
+    db(`mingle_match_players?match_id=eq.${encodeURIComponent(matchId)}&select=wallet,lineup,status,joined_at`) as Promise<Row[]>,
+    db(`mingle_match_rounds?match_id=eq.${encodeURIComponent(matchId)}&order=round.asc`) as Promise<Row[]>,
+    db(`mingle_room_requests?match_id=eq.${encodeURIComponent(matchId)}&round=eq.${Number(match.round)}&select=wallet,room_id`) as Promise<Row[]>,
+    db(`mingle_match_results?match_id=eq.${encodeURIComponent(matchId)}&select=*`) as Promise<Row[]>,
+  ]);
+  const currentRound = rounds.find(round => Number(round.round) === Number(match.round));
+  return {
+    match: { id: matchId, phase: match.phase, round: Number(match.round), calledSize: match.called_size ? Number(match.called_size) : null, eligibleWallets: match.eligible_wallets || [], deadlineMs: match.deadline_ms ? Number(match.deadline_ms) : null, version: Number(match.version), result: result[0] || null },
+    entrants: players.map(player => ({ wallet: String(player.wallet), lineup: player.lineup, status: player.status })),
+    requests: requests.map(request => ({ wallet: String(request.wallet), roomId: String(request.room_id) })),
+    myRequest: wallet ? (requests.find(request => String(request.wallet) === wallet)?.room_id || null) : null,
+    rooms: currentRound?.rooms || [],
+    eliminatedWallets: currentRound?.eliminated_wallets || [],
+    survivors: currentRound?.survivors || [],
+  };
+}
+async function refundMatch(matchId: string, wallets: readonly string[]): Promise<void> {
+  for (const wallet of wallets) await db('rpc/mingle_refund_points', { method: 'POST', body: JSON.stringify({ p_match_id: matchId, p_wallet: wallet }) });
+}
+async function resolveRound(match: Row, roundNumber: 1 | 2, requestRows: Row[]): Promise<Row> {
+  const matchId = String(match.id);
+  const roundRows = await db(`mingle_match_rounds?match_id=eq.${encodeURIComponent(matchId)}&round=eq.${roundNumber}&select=*`) as Row[];
+  const round = roundRows[0]; if (!round) throw new HttpError('MATCH_STATE_ERROR', 500, 'Round state is missing');
+  const eligible = (Array.isArray(round.eligible_wallets) ? round.eligible_wallets : []).map(String);
+  const calledSize = Number(round.called_size) as GroupSize;
+  const choices = requestRows.map(request => ({ player: String(request.wallet), roomId: String(request.room_id) })).sort((a, b) => a.player.localeCompare(b.player));
+  const requestHash = await digestHex(JSON.stringify({ protocol: 'mingle-door-v1', matchId, round: roundNumber, calledSize, eligible: [...eligible].sort(), choices }));
+  const randomness = randomHex(32);
+  const byRoom = new Map<string, string[]>();
+  for (const choice of choices) byRoom.set(choice.roomId, [...(byRoom.get(choice.roomId) || []), choice.player]);
+  const rooms: Row[] = [];
+  for (const [roomId, applicantsUnsorted] of [...byRoom.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const applicants = [...applicantsUnsorted].sort();
+    if (applicants.length < calledSize) rooms.push({ id: roomId, applicants, survivors: [], eliminated: applicants, status: 'underfilled' });
+    else if (applicants.length === calledSize) rooms.push({ id: roomId, applicants, survivors: applicants, eliminated: [], status: 'exact' });
+    else {
+      const ranked = await Promise.all(applicants.map(async player => ({ player, score: await digestHex(`${randomness}:${requestHash}:${roomId}:${player}`) })));
+      ranked.sort((a, b) => a.score.localeCompare(b.score) || a.player.localeCompare(b.player));
+      const survivors = ranked.slice(0, calledSize).map(item => item.player).sort();
+      rooms.push({ id: roomId, applicants, survivors, eliminated: applicants.filter(player => !survivors.includes(player)), status: 'lottery' });
+    }
+  }
+  const survivors = rooms.flatMap(room => room.survivors).sort();
+  const eliminated = eligible.filter(player => !survivors.includes(player)).sort();
+  await db(`mingle_match_rounds?match_id=eq.${encodeURIComponent(matchId)}&round=eq.${roundNumber}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ request_hash: requestHash, randomness_hex: randomness, rooms, eliminated_wallets: eliminated, survivors, closed_at: new Date().toISOString() }) });
+  if (eliminated.length) await db(`mingle_match_players?match_id=eq.${encodeURIComponent(matchId)}&wallet=in.(${eliminated.map(wallet => encodeURIComponent(wallet)).join(',')})`, { method: 'PATCH', body: JSON.stringify({ status: 'eliminated' }) });
+  if (roundNumber === 1) {
+    if (survivors.length < 2) {
+      await refundMatch(matchId, eligible);
+      await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'cancelled', round: 1, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
+      return (await activeMatch()) || { ...match, phase: 'cancelled' };
+    }
+    const secondSize = chooseSize(survivors.length, calledSize);
+    await db('mingle_match_rounds', { method: 'POST', body: JSON.stringify({ match_id: matchId, round: 2, called_size: secondSize, eligible_wallets: survivors }) });
+    await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'round-2', round: 2, called_size: secondSize, eligible_wallets: survivors, deadline_ms: Date.now() + 180_000, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
+  } else {
+    const candidates = rooms.filter(room => room.survivors.length === calledSize);
+    const playerRows = await db(`mingle_match_players?match_id=eq.${encodeURIComponent(matchId)}&select=wallet,lineup`) as Row[];
+    const lineups: Record<string, string[]> = {}; for (const player of playerRows) lineups[String(player.wallet)] = Array.isArray(player.lineup) ? player.lineup.map(String) : [];
+    const overlap = (members: string[]) => { let score = 0; for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) score += (lineups[members[i]!] || []).filter(pair => (lineups[members[j]!] || []).includes(pair)).length; return score; };
+    candidates.sort((a, b) => overlap(b.survivors) - overlap(a.survivors) || String(a.id).localeCompare(String(b.id)));
+    const winner = candidates[0];
+    if (!winner) { await refundMatch(matchId, eligible); await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'cancelled', version: Number(match.version) + 1, updated_at: new Date().toISOString() }) }); return (await activeMatch()) || { ...match, phase: 'cancelled' }; }
+    const entryRows = await db(`match_entries?match_id=eq.${encodeURIComponent(matchId)}&select=wallet,stake`) as Row[];
+    const pot = entryRows.reduce((sum, entry) => sum + Number(entry.stake || 0), 0);
+    const share = Math.floor(pot / winner.survivors.length); const payouts = winner.survivors.map((wallet: string, index: number) => ({ wallet, points: share + (index === 0 ? pot - share * winner.survivors.length : 0) }));
+    await db('rpc/mingle_settle_points', { method: 'POST', body: JSON.stringify({ p_match_id: matchId, p_payouts: payouts }) });
+    await db(`mingle_match_players?match_id=eq.${encodeURIComponent(matchId)}&wallet=in.(${winner.survivors.map(wallet => encodeURIComponent(wallet)).join(',')})`, { method: 'PATCH', body: JSON.stringify({ status: 'winner' }) });
+    const result = { matchId, winnerRoomId: winner.id, winnerWallets: winner.survivors, pot, rooms, randomness, requestHash };
+    await db('mingle_match_results', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ match_id: matchId, winner_wallets: winner.survivors, winner_room_id: winner.id, result }) });
+    await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'final', version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
+  }
+  return (await activeMatch()) || match;
+}
+async function advanceMatch(): Promise<Row | null> {
+  const match = await activeMatch(); if (!match || !['round-1', 'round-2'].includes(String(match.phase))) return match;
+  const requests = await db(`mingle_room_requests?match_id=eq.${encodeURIComponent(String(match.id))}&round=eq.${Number(match.round)}&select=wallet,room_id`) as Row[];
+  if (requests.length >= (Array.isArray(match.eligible_wallets) ? match.eligible_wallets.length : 0) || (match.deadline_ms && Date.now() >= Number(match.deadline_ms))) return resolveRound(match, Number(match.round) as 1 | 2, requests);
+  return match;
+}
 async function snapshot() {
   const [stateRows, players, lineups] = await Promise.all([
     db('lobby_state?id=eq.true&select=*') as Promise<Row[]>,
@@ -157,6 +264,50 @@ async function handle(request: Request): Promise<Response> {
   if (path === '/api/me' && request.method === 'GET') { try { const wallet = await requireWallet(request); return json({ wallet, points: await pointsFor(wallet) }); } catch (error) { if (error instanceof HttpError && error.code === 'UNAUTHORIZED') return json({ wallet: null, points: null }); throw error; } }
   if (path === '/api/points' && request.method === 'GET') { const wallet = await requireWallet(request); return json({ wallet, points: await pointsFor(wallet) }); }
   if (path === '/api/logout' && request.method === 'POST') { const token = tokenFrom(request); if (token) await db(`wallet_sessions?token_hash=eq.${encodeURIComponent(await hash(token))}`, { method: 'DELETE' }); return json({ wallet: null }); }
+  if (path === '/api/match/current' && request.method === 'GET') {
+    const wallet = tokenFrom(request) ? await requireWallet(request) : undefined;
+    const match = await advanceMatch();
+    return json(await matchSnapshot(match, wallet));
+  }
+  if (path === '/api/match/enter' && request.method === 'POST') {
+    const wallet = await requireWallet(request);
+    const lineupRows = await db(`lobby_lineups?wallet=eq.${encodeURIComponent(wallet)}&select=pair_ids`) as Row[];
+    const playerRows = await db(`lobby_players?wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[];
+    if (!playerRows.length || !lineupRows.length || !Array.isArray(lineupRows[0]?.pair_ids) || lineupRows[0].pair_ids.length !== 5) throw new HttpError('LINEUP_REQUIRED', 409, 'Join the lobby and lock five pairs before entering the match');
+    let match = await activeMatch();
+    if (match && match.phase !== 'entry') {
+      const existing = await db(`mingle_match_players?match_id=eq.${encodeURIComponent(String(match.id))}&wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[];
+      if (!existing.length) throw new HttpError('MATCH_STARTED', 409, 'This match has already started; wait for the next lobby');
+    }
+    if (!match) {
+      const id = `m-${Date.now()}-${randomHex(3)}`;
+      await db('mingle_matches', { method: 'POST', body: JSON.stringify({ id, phase: 'entry', round: 0, eligible_wallets: [], deadline_ms: null }) });
+      match = (await activeMatch())!;
+    }
+    await db('rpc/mingle_stake_points', { method: 'POST', body: JSON.stringify({ p_match_id: String(match.id), p_wallet: wallet }) });
+    await db('mingle_match_players', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ match_id: String(match.id), wallet, lineup: lineupRows[0].pair_ids, status: 'active' }) });
+    const entrants = await db(`mingle_match_players?match_id=eq.${encodeURIComponent(String(match.id))}&select=wallet,lineup`) as Row[];
+    const lobbyState = (await db('lobby_state?id=eq.true&select=min_players') as Row[])[0];
+    if (String(match.phase) === 'entry' && entrants.length >= Number(lobbyState?.min_players || 6)) {
+      const eligible = entrants.map(entry => String(entry.wallet));
+      const calledSize = chooseSize(eligible.length);
+      await db('mingle_match_rounds', { method: 'POST', body: JSON.stringify({ match_id: String(match.id), round: 1, called_size: calledSize, eligible_wallets: eligible }) });
+      await db(`mingle_matches?id=eq.${encodeURIComponent(String(match.id))}`, { method: 'PATCH', body: JSON.stringify({ phase: 'round-1', round: 1, called_size: calledSize, eligible_wallets: eligible, deadline_ms: Date.now() + 180_000, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
+    }
+    match = await activeMatch();
+    return json(await matchSnapshot(match, wallet));
+  }
+  if (path === '/api/match/room' && request.method === 'POST') {
+    const wallet = await requireWallet(request); const input = await body(request);
+    if (typeof input.roomId !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(input.roomId)) throw new HttpError('INVALID_ROOM', 400, 'Room ID must be 1–32 letters, numbers, _ or -');
+    let match = await advanceMatch();
+    if (!match || !['round-1', 'round-2'].includes(String(match.phase))) throw new HttpError('MATCH_NOT_OPEN', 409, 'Room selection is not open');
+    const eligible = Array.isArray(match.eligible_wallets) ? match.eligible_wallets.map(String) : [];
+    if (!eligible.includes(wallet)) throw new HttpError('ELIMINATED', 409, 'You are not eligible for this round');
+    await db('mingle_room_requests', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ match_id: String(match.id), round: Number(match.round), wallet, room_id: input.roomId }) });
+    match = await advanceMatch();
+    return json(await matchSnapshot(match, wallet));
+  }
   if (path === '/api/lobby' && request.method === 'GET') return json(await snapshot());
   if (path === '/api/pairs' && request.method === 'GET') return json(catalog());
   if (path === '/api/market' && request.method === 'GET') return json(await market());

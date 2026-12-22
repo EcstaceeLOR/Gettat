@@ -266,6 +266,12 @@ a { color: inherit; }
 .match-rules span { display: block; color: var(--cyan); font: 750 9px Inter, sans-serif; letter-spacing: .14em; }
 .match-rules strong { display: block; margin-top: 8px; color: var(--ink); font: 750 15px Bricolage, Inter, sans-serif; }
 .match-rules p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.room-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 18px 0 2px; }
+.room-choice { min-height: 58px; padding: 11px 13px; border: 1px solid rgb(73 228 255 / 25%); border-radius: 10px; color: var(--ink); background: rgb(25 33 70 / 80%); text-align: left; font: 750 13px Bricolage, Inter, sans-serif; cursor: pointer; transition: border-color .2s, background .2s, transform .2s; }
+.room-choice:hover:not(:disabled) { border-color: var(--cyan); background: rgb(39 49 98 / 90%); transform: translateY(-1px); }
+.room-choice:disabled { cursor: default; opacity: .62; }
+.room-choice--selected { border-color: var(--cyan); background: rgb(73 228 255 / 15%); color: var(--cyan); opacity: 1 !important; }
+.room-choice span { display: block; margin-top: 4px; color: var(--muted); font: 500 9px Inter, sans-serif; }
 .empty-state { display: flex; min-height: 300px; flex-direction: column; align-items: center; justify-content: center; padding: 32px 18px; text-align: center; }
 .empty-state__symbol { display: grid; width: 54px; height: 54px; place-items: center; border: 1px solid rgb(73 228 255 / 30%); border-radius: 50%; color: var(--cyan); background: rgb(73 228 255 / 8%); font-size: 36px; line-height: 1; }
 .empty-state h2 { margin: 18px 0 7px; color: var(--ink); font: 750 22px Bricolage, Inter, sans-serif; letter-spacing: -.03em; }
