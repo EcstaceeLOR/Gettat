@@ -113,15 +113,15 @@ async function digestHex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
-function feasibleSizes(count: number, previous?: number): GroupSize[] {
+function feasibleSizes(count: number, previous?: number, minimumTeams = 2): GroupSize[] {
   return GROUP_SIZES.filter(size => {
-    if (size === previous || Math.floor(count / size) < 2) return false;
+    if (size === previous || Math.floor(count / size) < minimumTeams) return false;
     const survivors = Math.floor(count / size) * size;
-    return GROUP_SIZES.some(next => next !== size && Math.floor(survivors / next) >= 2);
+    return minimumTeams === 1 || GROUP_SIZES.some(next => next !== size && Math.floor(survivors / next) >= 2);
   });
 }
-function chooseSize(count: number, previous?: number): GroupSize {
-  const sizes = feasibleSizes(count, previous);
+function chooseSize(count: number, previous?: number, minimumTeams = 2): GroupSize {
+  const sizes = feasibleSizes(count, previous, minimumTeams);
   if (!sizes.length) throw new HttpError('NO_FEASIBLE_CALL', 409, 'There is no feasible room size for this roster');
   const bytes = new Uint8Array(1); crypto.getRandomValues(bytes);
   return sizes[bytes[0]! % sizes.length]!;
@@ -190,7 +190,9 @@ async function resolveRound(match: Row, roundNumber: 1 | 2, requestRows: Row[]):
       await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'cancelled', round: 1, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
       return (await activeMatch()) || { ...match, phase: 'cancelled' };
     }
-    const secondSize = chooseSize(survivors.length, calledSize);
+    // Round 2 can legitimately have one complete final room (for example,
+    // three survivors after a size-3 lottery can form one size-2 room).
+    const secondSize = chooseSize(survivors.length, calledSize, 1);
     await db('mingle_match_rounds', { method: 'POST', body: JSON.stringify({ match_id: matchId, round: 2, called_size: secondSize, eligible_wallets: survivors }) });
     await db(`mingle_matches?id=eq.${encodeURIComponent(matchId)}`, { method: 'PATCH', body: JSON.stringify({ phase: 'round-2', round: 2, called_size: secondSize, eligible_wallets: survivors, deadline_ms: Date.now() + 180_000, version: Number(match.version) + 1, updated_at: new Date().toISOString() }) });
   } else {
