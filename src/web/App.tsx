@@ -315,6 +315,24 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function leaveLobby() {
+    setBusy(true); setMessage('Leaving the lobby…');
+    try {
+      const snapshot = await api<LobbySnapshot>('/api/lobby/leave', { method: 'POST' });
+      setLobby(snapshot); setDraftLineup([]); setMessage('You left the lobby. You can join again when you are ready.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'You could not leave the lobby.'); }
+    finally { setBusy(false); }
+  }
+
+  async function startNewGame() {
+    setBusy(true); setMessage('Opening a fresh lobby…');
+    try {
+      const snapshot = await api<LobbySnapshot>('/api/lobby/new', { method: 'POST' });
+      setLobby(snapshot); setDraftLineup([]); setLiveMatch({ match: null, requests: [], rooms: [], entrants: [], myRequest: null }); setMessage('Fresh lobby opened. Choose a new lineup to play again.'); navigate('/lobby');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'A new lobby could not be opened.'); }
+    finally { setBusy(false); }
+  }
+
   function togglePair(id: string) {
     if (lockedLineup) return;
     const pair = lobby?.pairs.find(item => item.id === id);
@@ -363,9 +381,9 @@ export default function App() {
     <main key={route} id="main-content" className="page-width page-transition" data-page={route}>
       {pageError && <div className="global-alert" role="alert"><strong>Could not load Mingle.</strong><span>{pageError}</span><Button tone="secondary" onClick={() => { setPageError(''); refreshLobby().catch(error => setPageError(error instanceof Error ? error.message : 'Refresh failed.')); }}>Retry</Button></div>}
       {route === 'home' && <HomePage lobby={lobby} readyCount={readyCount} navigate={navigate} />}
-      {route === 'lobby' && <LobbyPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} readyCount={readyCount} busy={busy} message={message} connectInjected={connectInjected} connectWalletConnect={connectWalletConnect} onJoin={() => lobbyAction('join')} onReady={ready => lobbyAction('ready', ready)} navigate={navigate} />}
+      {route === 'lobby' && <LobbyPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} readyCount={readyCount} busy={busy} message={message} connectInjected={connectInjected} connectWalletConnect={connectWalletConnect} onJoin={() => lobbyAction('join')} onReady={ready => lobbyAction('ready', ready)} onLeave={leaveLobby} navigate={navigate} />}
       {route === 'portfolio' && <PortfolioPage lobby={lobby} wallet={wallet} ownPlayer={ownPlayer} lockedLineup={lockedLineup} draftLineup={draftLineup} busy={busy} message={message} market={market} marketError={marketError} togglePair={togglePair} lockLineup={lockLineup} navigate={navigate} onConnect={() => setWalletPickerOpen(true)} />}
-      {route === 'match' && <MatchPage lobby={lobby} liveMatch={liveMatch} wallet={wallet} busy={busy} message={message} onEnterMatch={enterMatch} onChooseRoom={chooseRoom} navigate={navigate} />}
+      {route === 'match' && <MatchPage lobby={lobby} liveMatch={liveMatch} wallet={wallet} busy={busy} message={message} onEnterMatch={enterMatch} onChooseRoom={chooseRoom} onRestart={startNewGame} navigate={navigate} />}
       {route === 'results' && <ResultsPage navigate={navigate} />}
       <span className="sr-only" aria-live="polite">{message}</span>
       <span className="sr-only">Current page: {activePageLabel}</span>
@@ -420,7 +438,7 @@ function HomePage({ lobby, readyCount, navigate }: { lobby: LobbySnapshot | null
   </>;
 }
 
-function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connectInjected, connectWalletConnect, onJoin, onReady, navigate }: {
+function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connectInjected, connectWalletConnect, onJoin, onReady, onLeave, navigate }: {
   lobby: LobbySnapshot | null;
   wallet: string | null;
   ownPlayer: LobbySnapshot['players'][number] | undefined;
@@ -431,6 +449,7 @@ function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connec
   connectWalletConnect: () => void;
   onJoin: () => void;
   onReady: (ready: boolean) => void;
+  onLeave: () => void;
   navigate: (path: string) => void;
 }) {
   const locked = lobby?.phase === 'portfolio-lock';
@@ -450,7 +469,7 @@ function LobbyPage({ lobby, wallet, ownPlayer, readyCount, busy, message, connec
           <div className="account-card__identity"><span className="account-card__avatar"><PlayerAvatar wallet={wallet} current /></span><div><strong>{shortWallet(wallet)}</strong><small>Connected wallet</small></div></div>
           <p className="account-card__copy">Your wallet confirms your identity. Signing in never moves tokens or purchases portfolio assets.</p>
           {!ownPlayer && <Button disabled={busy || !lobby || locked || lobby.players.length >= lobby.capacity} onClick={onJoin}>{locked ? 'Lobby is locked' : lobby && lobby.players.length >= lobby.capacity ? 'Lobby is full' : 'Join lobby for free'}</Button>}
-          {ownPlayer && <div className="ready-control"><span className="ready-control__label">Your status</span><StatusPill tone={ownPlayer.ready ? 'good' : 'neutral'}>{ownPlayer.ready ? 'Ready' : 'Waiting'}</StatusPill><Button tone="secondary" disabled={busy || locked} onClick={() => onReady(!ownPlayer.ready)}>{ownPlayer.ready ? 'Cancel ready' : 'I’m ready'}</Button></div>}
+          {ownPlayer && <div className="ready-control"><span className="ready-control__label">Your status</span><StatusPill tone={ownPlayer.ready ? 'good' : 'neutral'}>{ownPlayer.ready ? 'Ready' : 'Waiting'}</StatusPill><Button tone="secondary" disabled={busy || locked} onClick={() => onReady(!ownPlayer.ready)}>{ownPlayer.ready ? 'Cancel ready' : 'I’m ready'}</Button><Button tone="quiet" disabled={busy} onClick={onLeave}>Leave lobby</Button></div>}
           {ownPlayer && locked && <Button onClick={() => navigate('/portfolio')}>Choose your five pairs <span aria-hidden="true">→</span></Button>}
         </> : <>
           <h2>Connect your wallet.</h2><p className="account-card__copy">Sign a message to verify ownership. Mingle never asks for a transaction to join.</p>
@@ -547,7 +566,7 @@ function PortfolioPage({ lobby, wallet, ownPlayer, lockedLineup, draftLineup, bu
   </>;
 }
 
-function MatchPage({ lobby, liveMatch, wallet, busy, message, onEnterMatch, onChooseRoom, navigate }: { lobby: LobbySnapshot | null; liveMatch: LiveMatchSnapshot | null; wallet: string | null; busy: boolean; message: string; onEnterMatch: () => void; onChooseRoom: (roomId: string) => void; navigate: (path: string) => void }) {
+function MatchPage({ lobby, liveMatch, wallet, busy, message, onEnterMatch, onChooseRoom, onRestart, navigate }: { lobby: LobbySnapshot | null; liveMatch: LiveMatchSnapshot | null; wallet: string | null; busy: boolean; message: string; onEnterMatch: () => void; onChooseRoom: (roomId: string) => void; onRestart: () => void; navigate: (path: string) => void }) {
   const [clockNow, setClockNow] = useState(Date.now());
   const lockedCount = lobby ? Object.keys(lobby.lineups).length : 0;
   const match = liveMatch?.match;
@@ -566,7 +585,7 @@ function MatchPage({ lobby, liveMatch, wallet, busy, message, onEnterMatch, onCh
       <div className="scene-card__topline"><span>MATCH STATUS / {match?.phase?.toUpperCase() || 'FORMING'}</span><span>{phaseLabel}</span></div>
       <figcaption className="scene-card__caption"><strong>{match?.calledSize ? `Mingle calls ${match.calledSize}.` : 'Every round starts with a call.'}</strong><span>{match?.calledSize ? 'Choose one room before the doors close.' : 'Enter the match when your lineup is locked.'}</span></figcaption>
     </figure>
-    <Card className="match-status-card"><div className="match-status-card__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><circle cx="22" cy="25" r="7" /><circle cx="42" cy="25" r="7" /><circle cx="32" cy="41" r="7" /></svg></div><div><p className="eyebrow">{phaseLabel}</p><h2>{!match ? 'Ready to enter?' : match.phase === 'entry' ? 'Waiting for players.' : match.phase === 'final' ? 'The winning room is locked.' : match.phase === 'cancelled' ? 'This match was cancelled.' : `Choose a room of ${match.calledSize}.`}</h2>{(match?.phase === 'round-1' || match?.phase === 'round-2') && <div className={'match-countdown' + (deadline !== null && deadline <= 10 ? ' match-countdown--urgent' : '')} role="timer" aria-label={`${countdownLabel} remaining`}><span className="match-countdown__label">DOORS CLOSE IN</span><strong>{countdownLabel}</strong><span className="match-countdown__hint">Commit one room before the clock hits zero.</span></div>}<p>{!match ? (lobby ? `${lockedCount} of ${lobby.players.length} lobby players have locked a lineup.` : 'Loading current lobby state…') : match.phase === 'entry' ? `${liveMatch?.entrants.length || 0} players are entered. The match starts when the minimum roster is reached.` : match.phase === 'final' ? `Winner room: ${match.result?.winnerRoomId || '—'} · ${match.result?.pot || 0} Points distributed.` : match.phase === 'cancelled' ? 'Points have been returned to the players in this match.' : `${liveMatch?.entrants.length || 0} eligible players · ${liveMatch?.requests.length || 0} choices locked · room occupancy stays hidden until resolution.`}</p>{(match?.phase === 'round-1' || match?.phase === 'round-2') && <div className="room-choice-grid">{['A', 'B', 'C', 'D'].map(room => <button key={room} type="button" className={'room-choice' + (liveMatch?.myRequest === room ? ' room-choice--selected' : '')} disabled={busy || Boolean(liveMatch?.myRequest)} onClick={() => onChooseRoom(room)}>{liveMatch?.myRequest === room ? `Room ${room} locked` : `Room ${room}`}<span>Commit once</span></button>)}</div>}<div className="match-status-card__actions">{!match && <Button disabled={busy || !wallet} onClick={onEnterMatch}>{wallet ? 'Enter live match' : 'Connect wallet to enter'} <span aria-hidden="true">→</span></Button>}{match?.phase === 'entry' && !inMatch && <Button disabled={busy || !wallet} onClick={onEnterMatch}>Enter live match <span aria-hidden="true">→</span></Button>}<Button tone="secondary" onClick={() => navigate('/lobby')}>View lobby</Button><Button tone="secondary" onClick={() => navigate('/portfolio')}>Open portfolio</Button></div>{message && <p className="inline-feedback" role="status">{message}</p>}</div></Card>
+    <Card className="match-status-card"><div className="match-status-card__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><circle cx="22" cy="25" r="7" /><circle cx="42" cy="25" r="7" /><circle cx="32" cy="41" r="7" /></svg></div><div><p className="eyebrow">{phaseLabel}</p><h2>{!match ? 'Ready to enter?' : match.phase === 'entry' ? 'Waiting for players.' : match.phase === 'final' ? 'The winning room is locked.' : match.phase === 'cancelled' ? 'This match was cancelled.' : `Choose a room of ${match.calledSize}.`}</h2>{(match?.phase === 'round-1' || match?.phase === 'round-2') && <div className={'match-countdown' + (deadline !== null && deadline <= 10 ? ' match-countdown--urgent' : '')} role="timer" aria-label={`${countdownLabel} remaining`}><span className="match-countdown__label">DOORS CLOSE IN</span><strong>{countdownLabel}</strong><span className="match-countdown__hint">Commit one room before the clock hits zero.</span></div>}<p>{!match ? (lobby ? `${lockedCount} of ${lobby.players.length} lobby players have locked a lineup.` : 'Loading current lobby state…') : match.phase === 'entry' ? `${liveMatch?.entrants.length || 0} players are entered. The match starts when the minimum roster is reached.` : match.phase === 'final' ? `Winner room: ${match.result?.winnerRoomId || '—'} · ${match.result?.pot || 0} Points distributed.` : match.phase === 'cancelled' ? 'Points have been returned to the players in this match.' : `${liveMatch?.entrants.length || 0} eligible players · ${liveMatch?.requests.length || 0} choices locked · room occupancy stays hidden until resolution.`}</p>{(match?.phase === 'round-1' || match?.phase === 'round-2') && <div className="room-choice-grid">{['A', 'B', 'C', 'D'].map(room => <button key={room} type="button" className={'room-choice' + (liveMatch?.myRequest === room ? ' room-choice--selected' : '')} disabled={busy || Boolean(liveMatch?.myRequest)} onClick={() => onChooseRoom(room)}>{liveMatch?.myRequest === room ? `Room ${room} locked` : `Room ${room}`}<span>Commit once</span></button>)}</div>}<div className="match-status-card__actions">{!match && <Button disabled={busy || !wallet} onClick={onEnterMatch}>{wallet ? 'Enter live match' : 'Connect wallet to enter'} <span aria-hidden="true">→</span></Button>}{(match?.phase === 'final' || match?.phase === 'cancelled') && <Button disabled={busy || !wallet} onClick={onRestart}>Start a new game <span aria-hidden="true">→</span></Button>}{match?.phase === 'entry' && !inMatch && <Button disabled={busy || !wallet} onClick={onEnterMatch}>Enter live match <span aria-hidden="true">→</span></Button>}<Button tone="secondary" onClick={() => navigate('/lobby')}>View lobby</Button><Button tone="secondary" onClick={() => navigate('/portfolio')}>Open portfolio</Button></div>{message && <p className="inline-feedback" role="status">{message}</p>}</div></Card>
     <div className="match-rules"><div><span>ROUND 1 / 2</span><strong>Survive the call</strong><p>Choose a room before the deadline. Choices stay hidden until the doors close.</p></div><div><span>ROUND 2 / 2</span><strong>Choose again</strong><p>Exact-size rooms advance. Overcrowded rooms draw survivors; underfilled rooms are eliminated.</p></div><div><span>THE WIN</span><strong>Shared pairs win</strong><p>Final teams rank by portfolio overlap. Every shared pair counts equally.</p></div></div>
   </>;
 }

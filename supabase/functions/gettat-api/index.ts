@@ -246,6 +246,14 @@ async function bumpVersion(version: number, patch: Row = {}): Promise<void> {
   const rows = await db(`lobby_state?id=eq.true&version=eq.${version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, version: version + 1, updated_at: new Date().toISOString() }) }) as Row[];
   if (!rows.length) throw new HttpError('STALE_VERSION', 409, 'Lobby changed; refresh and try again');
 }
+async function resetLobbyForNextMatch(): Promise<void> {
+  const stateRows = await db('lobby_state?id=eq.true&select=version') as Row[];
+  const state = stateRows[0];
+  if (!state) throw new Error('Lobby state is not initialized');
+  await db('lobby_lineups?wallet=not.is.null', { method: 'DELETE' });
+  await db('lobby_players?wallet=not.is.null', { method: 'PATCH', body: JSON.stringify({ ready: false }) });
+  await bumpVersion(Number(state.version), { phase: 'open', eliminated_wallets: [] });
+}
 
 async function handle(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers() });
@@ -315,6 +323,13 @@ async function handle(request: Request): Promise<Response> {
     match = await advanceMatch();
     return json(await matchSnapshot(match, wallet));
   }
+  if (path === '/api/lobby/new' && request.method === 'POST') {
+    await requireWallet(request);
+    const latest = await latestMatch();
+    if (latest && !['cancelled', 'final'].includes(String(latest.phase))) throw new HttpError('MATCH_ACTIVE', 409, 'Finish the current match before starting a new lobby');
+    await resetLobbyForNextMatch();
+    return json(await snapshot());
+  }
   if (path === '/api/lobby' && request.method === 'GET') return json(await snapshot());
   if (path === '/api/pairs' && request.method === 'GET') return json(catalog());
   if (path === '/api/market' && request.method === 'GET') return json(await market());
@@ -328,6 +343,21 @@ async function handle(request: Request): Promise<Response> {
     const existing = await db(`lobby_players?wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[]; if (existing.length) throw new HttpError('ALREADY_JOINED', 409, 'Wallet is already in the lobby');
     const players = await db('lobby_players?select=wallet') as Row[]; if (players.length >= Number(state.capacity)) throw new HttpError('LOBBY_FULL', 409, 'The lobby is full');
     await db('lobby_players', { method: 'POST', body: JSON.stringify({ wallet, ready: false, joined_at_ms: Date.now() }) }); await bumpVersion(Number(state.version)); return json(await snapshot());
+  }
+  if (path === '/api/lobby/leave' && request.method === 'POST') {
+    const wallet = await requireWallet(request);
+    const active = await activeMatch();
+    if (active && ['round-1', 'round-2'].includes(String(active.phase))) {
+      const matchPlayers = await db(`mingle_match_players?match_id=eq.${encodeURIComponent(String(active.id))}&wallet=eq.${encodeURIComponent(wallet)}&select=wallet`) as Row[];
+      if (matchPlayers.length) throw new HttpError('MATCH_ACTIVE', 409, 'You cannot leave while your match is running');
+    }
+    const stateRows = await db('lobby_state?id=eq.true&select=version') as Row[];
+    const state = stateRows[0]; if (!state) throw new Error('Lobby state is not initialized');
+    await db(`lobby_players?wallet=eq.${encodeURIComponent(wallet)}`, { method: 'DELETE' });
+    const players = await db('lobby_players?select=ready') as Row[];
+    const phase = players.length >= Number((await db('lobby_state?id=eq.true&select=min_players') as Row[])[0]?.min_players || 6) && players.every(player => player.ready === true) ? 'portfolio-lock' : 'open';
+    await bumpVersion(Number(state.version), { phase });
+    return json(await snapshot());
   }
   if (path === '/api/lobby/ready' && request.method === 'POST') {
     const wallet = await requireWallet(request); const input = await body(request); const state = await readVersion(input.expectedVersion); if (typeof input.ready !== 'boolean') throw new HttpError('INVALID_BODY', 400, 'Ready state is required');
